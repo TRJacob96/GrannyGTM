@@ -10,9 +10,26 @@ namespace GTM
     {
         public Action onClick;
         public Renderer view;
-        public Color baseColor = Color.white;
+        public Texture2D normalTex;
+        public Texture2D selectedTex;
+        public Color tint = Color.white;
+        public float hoverScale = 1.06f;
         public bool selected;
         public bool hovered;
+
+        Vector3 baseScale;
+        float amount = 1f;
+        float pulse;
+
+        void Start()
+        {
+            baseScale = transform.localScale;
+        }
+
+        public void Pulse()
+        {
+            pulse = 0.12f;
+        }
 
         void Update()
         {
@@ -20,32 +37,46 @@ namespace GTM
             {
                 return;
             }
-            Color c = baseColor;
-            if (selected)
+            float want = hovered ? hoverScale : 1f;
+            amount = Mathf.Lerp(amount, want, 1f - Mathf.Exp(-14f * Time.deltaTime));
+            pulse = Mathf.Lerp(pulse, 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            transform.localScale = baseScale * (amount + pulse);
+
+            Material m = view.material;
+            if (normalTex != null)
             {
-                c = Color.Lerp(baseColor, new Color(0.6f, 1f, 0.3f), 0.8f);
+                m.mainTexture = selected && selectedTex != null ? selectedTex : normalTex;
             }
+            Color c = tint;
             if (hovered)
             {
-                c = Color.Lerp(c, Color.white, 0.5f);
+                c = Color.Lerp(c, Color.white, 0.25f);
             }
-            view.material.color = c;
+            m.color = c;
         }
     }
 
-    // A little room where you walk up to a pedestal and point at the character you want.
+    // The start screen: pick a character and a fur colour, then press play.
     public class GTMCharacterStage : MonoBehaviour
     {
         static GTMCharacterStage current;
 
         Camera cam;
         LineRenderer laser;
+        Transform dot;
         GTMStageButton hover;
-        readonly List<GTMStageButton> pedestals = new List<GTMStageButton>();
+        readonly List<GTMStageButton> cards = new List<GTMStageButton>();
         readonly List<GTMStageButton> swatches = new List<GTMStageButton>();
         readonly List<GTMAvatar> previews = new List<GTMAvatar>();
+        readonly List<Transform> holders = new List<Transform>();
+        readonly List<float> baseHeights = new List<float>();
         readonly List<Canvas> hiddenCanvases = new List<Canvas>();
+        readonly List<Camera> hiddenCameras = new List<Camera>();
         bool triggerWasDown;
+        bool starting;
+
+        static readonly Color Ink = new Color(0.04f, 0.05f, 0.09f);
+        static readonly Color Accent = new Color(0.42f, 0.9f, 0.45f);
 
         public static void Open()
         {
@@ -58,7 +89,55 @@ namespace GTM
             current = go.AddComponent<GTMCharacterStage>();
         }
 
+        public static void CloseIfOpen()
+        {
+            if (current != null)
+            {
+                current.Close();
+            }
+        }
+
         void Awake()
+        {
+            DontDestroyOnLoad(gameObject);
+            Time.timeScale = 1f;
+
+            GameObject camGo = new GameObject("Stage Camera");
+            camGo.transform.SetParent(transform, false);
+            camGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+            cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Ink;
+            cam.depth = 100f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 60f;
+
+            HideOthers();
+            SceneManager.sceneLoaded += OnSceneLoaded;
+
+            BuildFloor();
+            BuildTitle();
+            BuildCards();
+            BuildColorBar();
+            BuildPlayButton();
+            BuildLaser();
+        }
+
+        void OnDestroy()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+        }
+
+        void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (!starting)
+            {
+                HideOthers();
+            }
+        }
+
+        // the old menu scenes bring their own cameras and canvases; keep them out of the way
+        void HideOthers()
         {
             foreach (Canvas c in FindObjectsOfType<Canvas>())
             {
@@ -68,92 +147,114 @@ namespace GTM
                     hiddenCanvases.Add(c);
                 }
             }
-
-            GameObject camGo = new GameObject("Stage Camera");
-            camGo.transform.SetParent(transform, false);
-            camGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
-            cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.07f, 0.07f, 0.1f);
-            cam.depth = 100f;
-            cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 60f;
-
-            BuildRoom();
-            BuildPedestals();
-            BuildSwatches();
-            BuildPlayButton();
-            BuildLaser();
+            foreach (Camera c in FindObjectsOfType<Camera>())
+            {
+                if (c != cam && c.enabled)
+                {
+                    c.enabled = false;
+                    hiddenCameras.Add(c);
+                }
+            }
         }
 
         // ---------------------------------------------------------------- building
 
-        static Material Flat(Color c)
+        GameObject Quad(string name, Vector3 pos, Vector2 size, Texture2D tex, Color tint, int queue)
         {
-            Material m = new Material(Shader.Find("Sprites/Default"));
-            m.color = c;
-            return m;
-        }
-
-        GameObject Prim(PrimitiveType type, Vector3 pos, Vector3 scale, Color color, string name)
-        {
-            GameObject go = GameObject.CreatePrimitive(type);
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Quad);
             go.name = name;
             go.transform.SetParent(transform, false);
             go.transform.localPosition = pos;
-            go.transform.localScale = scale;
-            go.GetComponent<Renderer>().sharedMaterial = Flat(color);
+            go.transform.localScale = new Vector3(size.x, size.y, 1f);
+            go.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(tex, tint, queue);
+            Destroy(go.GetComponent<Collider>());
             return go;
         }
 
-        TextMesh Label(string text, Vector3 pos, float size, Color color)
+        // quads face -z, so rotate them to look back at the viewer
+        static Quaternion Facing(Vector3 from)
+        {
+            Vector3 flat = new Vector3(from.x, 0f, from.z);
+            return Quaternion.LookRotation(flat.normalized, Vector3.up);
+        }
+
+        TextMesh Label(string text, Vector3 pos, Quaternion rot, float size, Color color, int queue)
         {
             GameObject go = new GameObject("Label " + text);
             go.transform.SetParent(transform, false);
             go.transform.localPosition = pos;
+            go.transform.localRotation = rot;
             TextMesh tm = go.AddComponent<TextMesh>();
             Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             tm.font = font;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            Material m = new Material(font.material);
+            m.renderQueue = queue;
+            go.GetComponent<MeshRenderer>().sharedMaterial = m;
             tm.text = text;
             tm.characterSize = size;
-            tm.fontSize = 64;
+            tm.fontSize = 96;
             tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
             tm.color = color;
             return tm;
         }
 
-        void BuildRoom()
+        void BuildFloor()
         {
-            GameObject floor = Prim(PrimitiveType.Cube, new Vector3(0f, -0.1f, 2f), new Vector3(9f, 0.2f, 9f), new Color(0.16f, 0.16f, 0.2f), "Floor");
-            Destroy(floor.GetComponent<Collider>());
-            Label("Pick your character", new Vector3(0f, 3.1f, 3.5f), 0.06f, Color.white);
+            GameObject glow = Quad("Floor glow", new Vector3(0f, 0.01f, 2.4f), new Vector2(11f, 11f), GTMUI.Glow(256, new Color(0.25f, 0.45f, 0.9f, 0.55f)), Color.white, 2000);
+            glow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            GameObject ring = Quad("Floor ring", new Vector3(0f, 0.02f, 0f), new Vector2(2.2f, 2.2f), GTMUI.Circle(256, new Color(0, 0, 0, 0), new Color(1f, 1f, 1f, 0.35f), 3), Color.white, 2001);
+            ring.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
         }
 
-        void BuildPedestals()
+        void BuildTitle()
+        {
+            Vector3 pos = new Vector3(0f, 2.95f, 3.4f);
+            Texture2D panel = GTMUI.RoundedRect(512, 128, 48, new Color(0.14f, 0.17f, 0.27f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.85f), new Color(1f, 1f, 1f, 0.18f), 3);
+            Quad("Title panel", pos, new Vector2(3.4f, 0.85f), panel, Color.white, 2100);
+            Label("GRANNY GTM", pos + new Vector3(0f, 0.12f, -0.02f), Quaternion.identity, 0.016f, Color.white, 2200);
+            Label("Choose your gorilla", pos + new Vector3(0f, -0.22f, -0.02f), Quaternion.identity, 0.0075f, new Color(0.7f, 0.78f, 0.95f), 2200);
+        }
+
+        void BuildCards()
         {
             string selected = GTMCharacters.SelectedId;
+            Texture2D normal = GTMUI.RoundedRect(256, 448, 40, new Color(0.15f, 0.18f, 0.29f, 0.8f), new Color(0.07f, 0.09f, 0.16f, 0.9f), new Color(1f, 1f, 1f, 0.16f), 3);
+            Texture2D chosen = GTMUI.RoundedRect(256, 448, 40, new Color(0.17f, 0.28f, 0.27f, 0.9f), new Color(0.08f, 0.16f, 0.15f, 0.95f), new Color(Accent.r, Accent.g, Accent.b, 1f), 6);
+            Texture2D disc = GTMUI.Glow(128, new Color(0.45f, 0.7f, 1f, 0.7f));
+
             for (int i = 0; i < GTMCharacters.Ids.Length; i++)
             {
                 string id = GTMCharacters.Ids[i];
-                float angle = (i - 1) * 34f * Mathf.Deg2Rad;
-                Vector3 spot = new Vector3(Mathf.Sin(angle) * 2.6f, 0f, Mathf.Cos(angle) * 2.6f);
-                Quaternion face = Quaternion.LookRotation(new Vector3(-spot.x, 0f, -spot.z));
+                float angle = (i - 1) * 30f * Mathf.Deg2Rad;
+                Vector3 dir = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                Vector3 spot = dir * 3.1f;
+                Quaternion face = Facing(dir);
 
-                GameObject ped = Prim(PrimitiveType.Cylinder, spot + Vector3.up * 0.4f, new Vector3(0.9f, 0.4f, 0.9f), new Color(0.3f, 0.3f, 0.36f), "Pedestal " + id);
-                GTMStageButton b = ped.AddComponent<GTMStageButton>();
-                b.view = ped.GetComponent<Renderer>();
-                b.baseColor = new Color(0.3f, 0.3f, 0.36f);
+                GameObject card = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                card.name = "Card " + id;
+                card.transform.SetParent(transform, false);
+                card.transform.localPosition = spot + Vector3.up * 1.5f;
+                card.transform.localRotation = face;
+                card.transform.localScale = new Vector3(1.25f, 2.2f, 1f);
+                card.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(normal, Color.white, 2100);
+                GTMStageButton b = card.AddComponent<GTMStageButton>();
+                b.view = card.GetComponent<Renderer>();
+                b.normalTex = normal;
+                b.selectedTex = chosen;
                 b.selected = id == selected;
                 string captured = id;
                 b.onClick = delegate { Choose(captured); };
-                pedestals.Add(b);
+                cards.Add(b);
+
+                Quad("Spot " + id, spot * 0.97f + Vector3.up * 0.03f, new Vector2(1.1f, 1.1f), disc, Color.white, 2050).transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
                 AvatarInfo info = GTMCharacters.LoadInfo(id);
                 if (info != null)
                 {
-                    BuildPreview(id, info, spot, face);
-                    Label(info.displayName, spot + new Vector3(0f, 2.05f, 0f), 0.045f, Color.white).transform.rotation = Quaternion.LookRotation(new Vector3(spot.x, 0f, spot.z));
+                    BuildPreview(id, info, spot * 0.94f, face);
+                    Vector3 labelPos = spot * 0.97f + Vector3.up * 0.62f;
+                    Label(info.displayName, labelPos, face, 0.0085f, Color.white, 2200);
                 }
             }
         }
@@ -166,13 +267,14 @@ namespace GTM
                 return;
             }
             float drop = Mathf.Max(0.3f, -Mathf.Min(info.wristL.y, info.wristR.y));
-            float size = Mathf.Min(0.7f, 0.55f / drop);
+            float size = Mathf.Min(0.62f, 0.62f / drop);
             avatar.size = size;
 
             GameObject holder = new GameObject("Preview " + id);
             holder.transform.SetParent(transform, false);
-            holder.transform.localPosition = spot + new Vector3(0f, 0.8f + drop * size + 0.08f, 0f);
-            holder.transform.localRotation = face;
+            float baseY = 0.85f + drop * size;
+            holder.transform.localPosition = spot + new Vector3(0f, baseY, 0f);
+            holder.transform.localRotation = face * Quaternion.Euler(0f, 180f, 0f);
             avatar.transform.SetParent(holder.transform, false);
 
             Transform head = new GameObject("head").transform;
@@ -181,8 +283,6 @@ namespace GTM
             head.SetParent(holder.transform, false);
             left.SetParent(holder.transform, false);
             right.SetParent(holder.transform, false);
-
-            // hands sit where the model has them, in the pose they were baked in
             left.localPosition = info.wristL * size;
             right.localPosition = info.wristR * size;
             left.localRotation = info.handRestL;
@@ -192,34 +292,57 @@ namespace GTM
             avatar.leftTarget = left;
             avatar.rightTarget = right;
             previews.Add(avatar);
+            holders.Add(holder.transform);
+            baseHeights.Add(spot.y + baseY);
         }
 
-        void BuildSwatches()
+        void BuildColorBar()
         {
+            Vector3 pos = new Vector3(0f, 0.95f, 2.2f);
+            Texture2D panel = GTMUI.RoundedRect(512, 128, 60, new Color(0.14f, 0.17f, 0.27f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.85f), new Color(1f, 1f, 1f, 0.18f), 3);
+            Quad("Colour panel", pos, new Vector2(2.3f, 0.45f), panel, Color.white, 2100);
+
             int selected = GTMCharacters.SelectedColor;
+            Texture2D plain = GTMUI.Circle(128, Color.white, new Color(1f, 1f, 1f, 0.35f), 4);
+            Texture2D ringed = GTMUI.Circle(128, Color.white, Color.white, 14);
             for (int i = 0; i < GTMCharacters.Palette.Length; i++)
             {
-                Vector3 pos = new Vector3((i - 2.5f) * 0.28f, 0.45f, 1.6f);
-                GameObject s = Prim(PrimitiveType.Sphere, pos, Vector3.one * 0.2f, GTMCharacters.Palette[i], "Colour " + i);
+                Vector3 p = pos + new Vector3((i - 2.5f) * 0.34f, 0f, -0.02f);
+                GameObject s = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                s.name = "Colour " + i;
+                s.transform.SetParent(transform, false);
+                s.transform.localPosition = p;
+                s.transform.localScale = new Vector3(0.26f, 0.26f, 1f);
+                s.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(plain, GTMCharacters.Palette[i], 2200);
                 GTMStageButton b = s.AddComponent<GTMStageButton>();
                 b.view = s.GetComponent<Renderer>();
-                b.baseColor = GTMCharacters.Palette[i];
+                b.normalTex = plain;
+                b.selectedTex = ringed;
+                b.tint = GTMCharacters.Palette[i];
+                b.hoverScale = 1.15f;
                 b.selected = i == selected;
                 int captured = i;
                 b.onClick = delegate { PickColor(captured); };
                 swatches.Add(b);
             }
-            Label("Fur colour", new Vector3(0f, 0.82f, 1.6f), 0.03f, new Color(0.8f, 0.8f, 0.8f));
         }
 
         void BuildPlayButton()
         {
-            GameObject btn = Prim(PrimitiveType.Cube, new Vector3(0f, 2.5f, 3.4f), new Vector3(1.4f, 0.4f, 0.1f), new Color(0.2f, 0.55f, 0.25f), "Play");
+            Vector3 pos = new Vector3(0f, 0.42f, 2.2f);
+            Texture2D tex = GTMUI.RoundedRect(512, 128, 62, new Color(0.45f, 0.92f, 0.5f, 1f), new Color(0.2f, 0.65f, 0.35f, 1f), new Color(1f, 1f, 1f, 0.5f), 3);
+            GameObject btn = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            btn.name = "Play";
+            btn.transform.SetParent(transform, false);
+            btn.transform.localPosition = pos;
+            btn.transform.localScale = new Vector3(1.5f, 0.38f, 1f);
+            btn.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(tex, Color.white, 2100);
             GTMStageButton b = btn.AddComponent<GTMStageButton>();
             b.view = btn.GetComponent<Renderer>();
-            b.baseColor = new Color(0.2f, 0.55f, 0.25f);
+            b.normalTex = tex;
+            b.hoverScale = 1.08f;
             b.onClick = StartGame;
-            Label("PLAY", new Vector3(0f, 2.5f, 3.33f), 0.05f, Color.white);
+            Label("PLAY", pos + new Vector3(0f, 0f, -0.02f), Quaternion.identity, 0.014f, new Color(0.04f, 0.15f, 0.08f), 2200);
         }
 
         void BuildLaser()
@@ -228,11 +351,15 @@ namespace GTM
             go.transform.SetParent(transform, false);
             laser = go.AddComponent<LineRenderer>();
             laser.positionCount = 2;
-            laser.startWidth = 0.008f;
-            laser.endWidth = 0.004f;
-            laser.sharedMaterial = Flat(new Color(1f, 1f, 1f, 0.8f));
+            laser.startWidth = 0.006f;
+            laser.endWidth = 0.003f;
+            laser.sharedMaterial = GTMUI.Flat(null, new Color(0.8f, 0.9f, 1f, 0.9f), 3000);
             laser.useWorldSpace = true;
             laser.enabled = false;
+
+            GameObject d = Quad("Dot", Vector3.zero, new Vector2(0.03f, 0.03f), GTMUI.Circle(32, Color.white, Color.white, 0), new Color(0.8f, 0.9f, 1f, 1f), 3001);
+            dot = d.transform;
+            dot.gameObject.SetActive(false);
         }
 
         // ---------------------------------------------------------------- choosing
@@ -240,9 +367,9 @@ namespace GTM
         void Choose(string id)
         {
             GTMCharacters.SelectedId = id;
-            for (int i = 0; i < pedestals.Count; i++)
+            for (int i = 0; i < cards.Count; i++)
             {
-                pedestals[i].selected = GTMCharacters.Ids[i] == id;
+                cards[i].selected = GTMCharacters.Ids[i] == id;
             }
         }
 
@@ -261,6 +388,7 @@ namespace GTM
 
         void StartGame()
         {
+            starting = true;
             Close();
             SceneManager.LoadScene("Scene");
         }
@@ -268,6 +396,13 @@ namespace GTM
         public void Close()
         {
             foreach (Canvas c in hiddenCanvases)
+            {
+                if (c != null)
+                {
+                    c.enabled = true;
+                }
+            }
+            foreach (Camera c in hiddenCameras)
             {
                 if (c != null)
                 {
@@ -305,28 +440,36 @@ namespace GTM
                 hover.hovered = true;
                 if (click && hover.onClick != null)
                 {
+                    hover.Pulse();
                     Action act = hover.onClick;
                     act();
-                    if (this == null || current != this)
+                    if (current != this)
                     {
                         return;
                     }
                 }
             }
 
-            laser.enabled = haveRay && GTMInput.VRActive;
+            bool vr = GTMInput.VRActive;
+            laser.enabled = haveRay && vr;
+            dot.gameObject.SetActive(haveRay && vr);
             if (laser.enabled)
             {
+                Vector3 end = ray.origin + ray.direction * reach;
                 laser.SetPosition(0, ray.origin);
-                laser.SetPosition(1, ray.origin + ray.direction * reach);
+                laser.SetPosition(1, end);
+                dot.position = end;
+                dot.rotation = cam.transform.rotation;
             }
 
-            // slow turntable on whatever you point at
+            // previews turn slowly and bob a little
             for (int i = 0; i < previews.Count; i++)
             {
-                Transform holder = previews[i].transform.parent;
-                bool over = hover == pedestals[i];
-                holder.Rotate(0f, over ? 40f * Time.deltaTime : 0f, 0f, Space.Self);
+                bool over = hover == cards[i];
+                holders[i].Rotate(0f, (over ? 55f : 18f) * Time.deltaTime, 0f, Space.Self);
+                Vector3 p = holders[i].localPosition;
+                p.y = baseHeights[i] + Mathf.Sin(Time.time * 1.6f + i) * 0.02f;
+                holders[i].localPosition = p;
             }
         }
 

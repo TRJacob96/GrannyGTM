@@ -19,13 +19,14 @@ namespace GTM
 
         static void OnLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (scene.name == "Menu")
+            if (scene.name == "Scene" || scene.name == "ForestScene")
+            {
+                GTMCharacterStage.CloseIfOpen();
+                SpawnPlayerAvatar();
+            }
+            else
             {
                 GTMCharacterStage.Open();
-            }
-            else if (scene.name == "Scene" || scene.name == "ForestScene")
-            {
-                SpawnPlayerAvatar();
             }
         }
 
@@ -57,7 +58,7 @@ namespace GTM
     {
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.C) && SceneManager.GetActiveScene().name == "Menu")
+            if (Input.GetKeyDown(KeyCode.C))
             {
                 GTMCharacterStage.Open();
             }

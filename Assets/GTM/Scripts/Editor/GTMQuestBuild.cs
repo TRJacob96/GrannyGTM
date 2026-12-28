@@ -2,13 +2,35 @@ using System;
 using System.IO;
 using System.Reflection;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace GTM
 {
+    // runs before every build, so VR is on even when no pre-export method is set
+    public class GTMBuildPrep : IPreprocessBuildWithReport
+    {
+        public int callbackOrder
+        {
+            get { return -1000; }
+        }
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            GTMQuestBuild.Setup();
+        }
+    }
+
+    [InitializeOnLoad]
     public static class GTMQuestBuild
     {
+        static GTMQuestBuild()
+        {
+            EditorApplication.delayCall += Setup;
+        }
+
         // Unity Build Automation: set this as the pre-export method
         public static void PreExport()
         {
