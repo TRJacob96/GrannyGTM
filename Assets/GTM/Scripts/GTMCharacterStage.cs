@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.XR;
 
 namespace GTM
@@ -217,7 +218,7 @@ namespace GTM
             GTMStageButton b = btn.AddComponent<GTMStageButton>();
             b.view = btn.GetComponent<Renderer>();
             b.baseColor = new Color(0.2f, 0.55f, 0.25f);
-            b.onClick = Close;
+            b.onClick = StartGame;
             Label("PLAY", new Vector3(0f, 2.5f, 3.33f), 0.05f, Color.white);
         }
 
@@ -256,6 +257,12 @@ namespace GTM
             {
                 a.SetColor(GTMCharacters.Palette[index]);
             }
+        }
+
+        void StartGame()
+        {
+            Close();
+            SceneManager.LoadScene("Scene");
         }
 
         public void Close()
