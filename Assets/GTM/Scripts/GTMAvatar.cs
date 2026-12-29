@@ -124,6 +124,12 @@ namespace GTM
 
         void LateUpdate()
         {
+            Pose();
+        }
+
+        // places the head, body, arms and hands from the three targets; safe to call more than once a frame
+        public void Pose()
+        {
             if (info == null || headTarget == null || leftTarget == null || rightTarget == null)
             {
                 return;

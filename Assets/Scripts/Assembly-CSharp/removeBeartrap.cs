@@ -40,12 +40,12 @@ public class removeBeartrap : MonoBehaviour
 		{
 			if (!((FirstPersonController_Egen)player.GetComponent(typeof(FirstPersonController_Egen))).menuEnabled)
 			{
-				if (Input.GetKey(KeyCode.F))
+				if (GTM.GTMInput.Key(KeyCode.F))
 				{
 					PressButton = true;
 					((seeBearTrap)rayHolder.GetComponent(typeof(seeBearTrap))).destroyTrap = true;
 				}
-				else if (Input.GetKeyUp(KeyCode.F))
+				else if (GTM.GTMInput.KeyUp(KeyCode.F))
 				{
 					PressButton = false;
 					((seeBearTrap)rayHolder.GetComponent(typeof(seeBearTrap))).destroyTrap = false;

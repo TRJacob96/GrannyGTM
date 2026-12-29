@@ -32,7 +32,7 @@ public class forwardCar : MonoBehaviour
 
 	public virtual void Update()
 	{
-		if (Input.GetKeyDown(KeyCode.W))
+		if (GTM.GTMInput.KeyDown(KeyCode.W))
 		{
 			if (((carFrontSensor)carSensorFront.GetComponent(typeof(carFrontSensor))).hitGaragedoorCounter == 2f)
 			{

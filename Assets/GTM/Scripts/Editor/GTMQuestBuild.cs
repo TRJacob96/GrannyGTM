@@ -9,7 +9,8 @@ using UnityEngine.Rendering;
 
 namespace GTM
 {
-    // runs before every build, so VR is on even when no pre-export method is set
+    // Runs before every Android build. If VR could not be switched on it stops the build, because an APK
+    // without the Oculus loader silently turns into a flat 2D app on the Quest.
     public class GTMBuildPrep : IPreprocessBuildWithReport
     {
         public int callbackOrder
@@ -19,40 +20,66 @@ namespace GTM
 
         public void OnPreprocessBuild(BuildReport report)
         {
-            GTMQuestBuild.Setup();
+            if (report.summary.platform != BuildTarget.Android)
+            {
+                return;
+            }
+            string problem = GTMQuestBuild.SetupAndCheck();
+            if (problem != null)
+            {
+                throw new BuildFailedException("Granny GTM: VR is not switched on, so this would be a flat app. " + problem);
+            }
         }
     }
 
     [InitializeOnLoad]
     public static class GTMQuestBuild
     {
+        const string LoaderType = "Unity.XR.Oculus.OculusLoader";
+        const string GeneralKey = "com.unity.xr.management.loader_settings";
+        const string OculusKey = "Unity.XR.Oculus.Settings";
+        const BuildTargetGroup Group = BuildTargetGroup.Android;
+        const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
         static GTMQuestBuild()
         {
-            EditorApplication.delayCall += Setup;
+            EditorApplication.delayCall += RunSetup;
         }
 
-        // Unity Build Automation: set this as the pre-export method
+        static void RunSetup()
+        {
+            string problem = SetupAndCheck();
+            if (problem != null)
+            {
+                Debug.LogWarning("GTM: " + problem);
+            }
+        }
+
+        // Unity Build Automation: this can be set as the pre-export method, but it is not needed
         public static void PreExport()
         {
-            Setup();
+            string problem = SetupAndCheck();
+            if (problem != null)
+            {
+                throw new BuildFailedException("Granny GTM: " + problem);
+            }
         }
 
         [MenuItem("GTM/1 Set up for Quest")]
         public static void Setup()
         {
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.granny.gtm");
-            PlayerSettings.productName = "Granny GTM";
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
-            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new GraphicsDeviceType[] { GraphicsDeviceType.OpenGLES3 });
-            EnableOculusLoader();
-            AssetDatabase.SaveAssets();
+            string problem = SetupAndCheck();
+            Debug.Log(problem == null ? "GTM: Quest VR setup is done." : "GTM: " + problem);
         }
 
         [MenuItem("GTM/2 Build Quest APK")]
         public static void Build()
         {
-            Setup();
+            string problem = SetupAndCheck();
+            if (problem != null)
+            {
+                throw new BuildFailedException("Granny GTM: " + problem);
+            }
             string[] scenes = new string[EditorBuildSettings.scenes.Length];
             for (int i = 0; i < scenes.Length; i++)
             {
@@ -62,9 +89,33 @@ namespace GTM
             BuildPipeline.BuildPlayer(scenes, "Builds/GrannyGTM.apk", BuildTarget.Android, BuildOptions.None);
         }
 
-        // XR Plug-in Management has no stable public API for this, so it is done by name
-        // and any failure is only logged.
-        static void EnableOculusLoader()
+        // Returns null when everything is ready, otherwise a sentence saying what is missing.
+        public static string SetupAndCheck()
+        {
+            PlayerSettings.SetApplicationIdentifier(Group, "com.granny.gtm");
+            PlayerSettings.productName = "Granny GTM";
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new GraphicsDeviceType[] { GraphicsDeviceType.OpenGLES3 });
+
+            string problem = EnableOculusLoader();
+            if (problem == null)
+            {
+                problem = EnsureOculusSettings();
+            }
+            if (problem == null)
+            {
+                problem = VerifyLoader();
+            }
+            AssetDatabase.SaveAssets();
+            return problem;
+        }
+
+        // ------------------------------------------------------------ XR Plug-in Management, driven by name
+        // The package classes are public or internal depending on the version, so they are reached with reflection
+        // and every step reports what went wrong instead of failing quietly.
+
+        static string EnableOculusLoader()
         {
             try
             {
@@ -72,49 +123,187 @@ namespace GTM
                 Type storeType = FindType("UnityEditor.XR.Management.Metadata.XRPackageMetadataStore");
                 if (perBuildType == null || storeType == null)
                 {
-                    Debug.LogWarning("GTM: XR Plug-in Management is not installed");
-                    return;
+                    return "XR Plug-in Management is not installed (check that Packages/manifest.json has com.unity.xr.management).";
                 }
-                const string key = "com.unity.xr.management.loader_settings";
-                BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-
-                ScriptableObject perBuild;
-                if (!EditorBuildSettings.TryGetConfigObject<ScriptableObject>(key, out perBuild) || perBuild == null)
+                if (FindType(LoaderType) == null)
                 {
-                    perBuild = ScriptableObject.CreateInstance(perBuildType);
-                    Directory.CreateDirectory("Assets/XR");
-                    AssetDatabase.CreateAsset(perBuild, "Assets/XR/XRGeneralSettingsPerBuildTarget.asset");
-                    EditorBuildSettings.AddConfigObject(key, perBuild, true);
+                    return "The Oculus XR Plugin is not installed (check that Packages/manifest.json has com.unity.xr.oculus).";
                 }
 
-                BuildTargetGroup group = BuildTargetGroup.Android;
-                object[] arg = new object[] { group };
-                if (!(bool)perBuildType.GetMethod("HasSettingsForBuildTarget", all).Invoke(perBuild, arg))
+                // touching the package list makes the plug-ins register themselves and create their loader assets
+                PropertyInfo packages = storeType.GetProperty("packages", All);
+                if (packages != null)
                 {
-                    perBuildType.GetMethod("CreateDefaultSettingsForBuildTarget", all).Invoke(perBuild, arg);
+                    packages.GetValue(null, null);
                 }
-                if (!(bool)perBuildType.GetMethod("HasManagerSettingsForBuildTarget", all).Invoke(perBuild, arg))
+
+                ScriptableObject perBuild = null;
+                MethodInfo getOrCreate = perBuildType.GetMethod("GetOrCreate", All);
+                if (getOrCreate != null)
                 {
-                    perBuildType.GetMethod("CreateDefaultManagerSettingsForBuildTarget", all).Invoke(perBuild, arg);
+                    perBuild = getOrCreate.Invoke(null, null) as ScriptableObject;
                 }
-                object manager = perBuildType.GetMethod("ManagerSettingsForBuildTarget", all).Invoke(perBuild, arg);
-                object general = perBuildType.GetMethod("SettingsForBuildTarget", all).Invoke(perBuild, arg);
-                if (general != null)
+                if (perBuild == null)
                 {
-                    PropertyInfo init = general.GetType().GetProperty("InitManagerOnStart");
-                    if (init != null)
+                    perBuild = CreatePerBuildAsset(perBuildType);
+                }
+                if (perBuild == null)
+                {
+                    return "Could not create the XR settings asset.";
+                }
+
+                object[] arg = new object[] { Group };
+                if (!(bool)perBuildType.GetMethod("HasSettingsForBuildTarget", All).Invoke(perBuild, arg))
+                {
+                    perBuildType.GetMethod("CreateDefaultSettingsForBuildTarget", All).Invoke(perBuild, arg);
+                }
+                if (!(bool)perBuildType.GetMethod("HasManagerSettingsForBuildTarget", All).Invoke(perBuild, arg))
+                {
+                    perBuildType.GetMethod("CreateDefaultManagerSettingsForBuildTarget", All).Invoke(perBuild, arg);
+                }
+                object general = perBuildType.GetMethod("SettingsForBuildTarget", All).Invoke(perBuild, arg);
+                object manager = perBuildType.GetMethod("ManagerSettingsForBuildTarget", All).Invoke(perBuild, arg);
+                if (general == null || manager == null)
+                {
+                    return "Could not create the Android XR settings.";
+                }
+                PropertyInfo init = general.GetType().GetProperty("InitManagerOnStart", All);
+                if (init != null && init.CanWrite)
+                {
+                    init.SetValue(general, true, null);
+                }
+
+                if (!IsLoaderAssigned(storeType))
+                {
+                    MethodInfo assign = storeType.GetMethod("AssignLoader", All, null,
+                        new Type[] { manager.GetType(), typeof(string), typeof(BuildTargetGroup) }, null);
+                    if (assign == null)
                     {
-                        init.SetValue(general, true, null);
+                        return "XR Plug-in Management has no AssignLoader method (unexpected version).";
+                    }
+                    object ok = assign.Invoke(null, new object[] { manager, LoaderType, Group });
+                    if (ok is bool && !(bool)ok)
+                    {
+                        Debug.LogWarning("GTM: XR Plug-in Management refused to assign the Oculus loader.");
                     }
                 }
-                storeType.GetMethod("AssignLoader", all).Invoke(null, new object[] { manager, "Unity.XR.Oculus.OculusLoader", group });
+
                 EditorUtility.SetDirty(perBuild);
-                AssetDatabase.SaveAssets();
+                return null;
             }
             catch (Exception e)
             {
-                Debug.LogWarning("GTM: could not enable the Oculus loader: " + e);
+                return "Could not enable the Oculus loader: " + (e.InnerException != null ? e.InnerException : e);
             }
+        }
+
+        static ScriptableObject CreatePerBuildAsset(Type perBuildType)
+        {
+            ScriptableObject existing;
+            if (EditorBuildSettings.TryGetConfigObject<ScriptableObject>(GeneralKey, out existing) && existing != null)
+            {
+                return existing;
+            }
+            ScriptableObject created = ScriptableObject.CreateInstance(perBuildType);
+            EnsureFolder("Assets/XR");
+            AssetDatabase.CreateAsset(created, "Assets/XR/XRGeneralSettings.asset");
+            EditorBuildSettings.AddConfigObject(GeneralKey, created, true);
+            return created;
+        }
+
+        static bool IsLoaderAssigned(Type storeType)
+        {
+            MethodInfo check = storeType.GetMethod("IsLoaderAssigned", All, null, new Type[] { typeof(string), typeof(BuildTargetGroup) }, null);
+            if (check == null)
+            {
+                return false;
+            }
+            return (bool)check.Invoke(null, new object[] { LoaderType, Group });
+        }
+
+        // The Oculus build step reads these settings without checking that they exist, so make sure they do.
+        // Android uses multi pass stereo: the old Granny shaders and the fur shader are not written for multiview.
+        static string EnsureOculusSettings()
+        {
+            try
+            {
+                Type settingsType = FindType("Unity.XR.Oculus.OculusSettings");
+                if (settingsType == null)
+                {
+                    return "The Oculus XR Plugin has no OculusSettings class (unexpected version).";
+                }
+
+                ScriptableObject settings;
+                EditorBuildSettings.TryGetConfigObject<ScriptableObject>(OculusKey, out settings);
+                if (settings == null)
+                {
+                    string[] guids = AssetDatabase.FindAssets("t:OculusSettings");
+                    if (guids.Length > 0)
+                    {
+                        settings = AssetDatabase.LoadAssetAtPath(AssetDatabase.GUIDToAssetPath(guids[0]), settingsType) as ScriptableObject;
+                    }
+                }
+                if (settings == null)
+                {
+                    settings = ScriptableObject.CreateInstance(settingsType);
+                    EnsureFolder("Assets/XR");
+                    EnsureFolder("Assets/XR/Settings");
+                    AssetDatabase.CreateAsset(settings, "Assets/XR/Settings/OculusSettings.asset");
+                }
+                EditorBuildSettings.AddConfigObject(OculusKey, settings, true);
+
+                FieldInfo stereo = settingsType.GetField("m_StereoRenderingModeAndroid", All);
+                if (stereo != null && stereo.FieldType.IsEnum)
+                {
+                    stereo.SetValue(settings, Enum.Parse(stereo.FieldType, "MultiPass"));
+                }
+                SetBool(settingsType, settings, "TargetQuest", true);
+                SetBool(settingsType, settings, "TargetQuest2", true);
+                EditorUtility.SetDirty(settings);
+                return null;
+            }
+            catch (Exception e)
+            {
+                return "Could not prepare the Oculus settings: " + (e.InnerException != null ? e.InnerException : e);
+            }
+        }
+
+        static void SetBool(Type type, object target, string field, bool value)
+        {
+            FieldInfo f = type.GetField(field, All);
+            if (f != null && f.FieldType == typeof(bool))
+            {
+                f.SetValue(target, value);
+            }
+        }
+
+        // the same question the Oculus build step asks before it writes the VR parts of the manifest
+        static string VerifyLoader()
+        {
+            Type storeType = FindType("UnityEditor.XR.Management.Metadata.XRPackageMetadataStore");
+            if (storeType == null || !IsLoaderAssigned(storeType))
+            {
+                return "The Oculus loader is not assigned for Android (Project Settings > XR Plug-in Management > Android > Oculus).";
+            }
+            ScriptableObject oculus;
+            EditorBuildSettings.TryGetConfigObject<ScriptableObject>(OculusKey, out oculus);
+            if (oculus == null)
+            {
+                return "The Oculus settings asset is missing.";
+            }
+            return null;
+        }
+
+        static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path))
+            {
+                return;
+            }
+            int cut = path.LastIndexOf('/');
+            string parent = path.Substring(0, cut);
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, path.Substring(cut + 1));
         }
 
         static Type FindType(string name)

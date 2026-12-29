@@ -12,7 +12,7 @@ public class startTheCar : MonoBehaviour
 
 	public virtual void Update()
 	{
-		if (Input.GetKeyDown(KeyCode.E))
+		if (GTM.GTMInput.KeyDown(KeyCode.E))
 		{
 			((checkTheCar)gameController.GetComponent(typeof(checkTheCar))).startCar();
 		}

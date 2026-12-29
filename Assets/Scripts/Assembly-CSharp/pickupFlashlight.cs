@@ -48,7 +48,7 @@ public class pickupFlashlight : MonoBehaviour
 
 	private void Update()
 	{
-		if (Input.GetKeyDown(KeyCode.E) && !((FirstPersonController_Egen)player.GetComponent(typeof(FirstPersonController_Egen))).menuEnabled && (bool)flashlightEtext)
+		if (GTM.GTMInput.KeyDown(KeyCode.E) && !((FirstPersonController_Egen)player.GetComponent(typeof(FirstPersonController_Egen))).menuEnabled && (bool)flashlightEtext)
 		{
 			pickingFlashlight = true;
 		}

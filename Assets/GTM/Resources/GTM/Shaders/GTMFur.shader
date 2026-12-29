@@ -13,7 +13,7 @@ Shader "GTM/Fur Character"
         _RimPower ("Rim power", Range(0.5, 8)) = 2.5
         _OutlineColor ("Outline colour", Color) = (1, 0.95, 0.85, 1)
         _OutlineWidth ("Outline width", Range(0, 0.02)) = 0.004
-        _ShadeFloor ("Shade floor", Range(0, 1)) = 0.55
+        _ShadeFloor ("Shade floor", Range(0, 1)) = 0.72
         _LightDir ("Soft light direction", Vector) = (0.35, 0.8, 0.45, 0)
     }
 
@@ -34,6 +34,9 @@ Shader "GTM/Fur Character"
             v2f vertOutline(appdata v)
             {
                 v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float3 p = v.vertex.xyz + normalize(v.normal) * _OutlineWidth;
                 o.pos = UnityObjectToClipPos(float4(p, 1.0));
                 o.uv = v.uv;

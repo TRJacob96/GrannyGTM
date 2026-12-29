@@ -1,62 +1,374 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 
 namespace GTM
 {
+    public enum Btn
+    {
+        RTrigger, LTrigger, RGrip, LGrip, A, B, X, Y, RStick, LStick, Menu, StickUp, StickDown
+    }
+
+    // Everything that talks to the headset and the controllers goes through here.
+    // Unity 2020 dropped the old InputTracking calls, so poses and buttons come from InputDevices.
     public static class GTMInput
     {
+        // shown on the start screen so it is obvious which build is running
+        public const string Version = "0.4";
+
+        const int ButtonCount = 13;
+        static readonly bool[] now = new bool[ButtonCount];
+        static readonly bool[] before = new bool[ButtonCount];
+        static int sampledFrame = -1;
+
+        static InputDevice headDevice;
+        static InputDevice leftDevice;
+        static InputDevice rightDevice;
+        static float nextHead, nextLeft, nextRight;
+
+        static readonly List<XRInputSubsystem> inputSystems = new List<XRInputSubsystem>();
+        static readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
+        static float nextOriginCheck;
+        static int originTries;
+        static float originLift;
+
+        // ------------------------------------------------------------ state
+
         public static bool VRActive
         {
-            get { return XRSettings.enabled && XRSettings.isDeviceActive; }
+            get
+            {
+                if (XRSettings.isDeviceActive)
+                {
+                    return true;
+                }
+                SubsystemManager.GetInstances(displays);
+                for (int i = 0; i < displays.Count; i++)
+                {
+                    if (displays[i].running)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
         }
 
-        // pose of a tracked hand in world space, relative to the camera rig origin
-        public static bool TryPose(XRNode node, Transform origin, out Vector3 pos, out Quaternion rot)
+        public static bool HeadTracked
+        {
+            get { return Get(ref headDevice, ref nextHead, XRNode.Head).isValid; }
+        }
+
+        public static bool HandTracked(bool right)
+        {
+            Vector3 p;
+            Quaternion r;
+            return HandPose(right, out p, out r);
+        }
+
+        public static string Describe()
+        {
+            string text = "v" + Version + "   VR " + (VRActive ? "on" : "OFF");
+            if (VRActive)
+            {
+                text += "   head " + (HeadTracked ? "ok" : "none");
+                text += "   left hand " + (HandTracked(false) ? "ok" : "none");
+                text += "   right hand " + (HandTracked(true) ? "ok" : "none");
+            }
+            return text;
+        }
+
+        // ------------------------------------------------------------ poses (tracking space)
+
+        static InputDevice Get(ref InputDevice cache, ref float nextTry, XRNode node)
+        {
+            if (!cache.isValid)
+            {
+                float t = Time.realtimeSinceStartup;
+                if (t >= nextTry)
+                {
+                    cache = InputDevices.GetDeviceAtXRNode(node);
+                    nextTry = t + 0.25f;
+                }
+            }
+            return cache;
+        }
+
+        // Ask for a floor based origin once; if the device cannot do it, lift everything to eye height
+        // so the head does not end up on the ground.
+        static void CheckOrigin()
+        {
+            float t = Time.realtimeSinceStartup;
+            if (t < nextOriginCheck)
+            {
+                return;
+            }
+            nextOriginCheck = t + 1f;
+            SubsystemManager.GetInstances(inputSystems);
+            bool floor = false;
+            bool any = false;
+            for (int i = 0; i < inputSystems.Count; i++)
+            {
+                XRInputSubsystem s = inputSystems[i];
+                if (!s.running)
+                {
+                    continue;
+                }
+                any = true;
+                if ((s.GetTrackingOriginMode() & TrackingOriginModeFlags.Floor) == 0 && originTries < 6)
+                {
+                    originTries++;
+                    s.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor);
+                }
+                if ((s.GetTrackingOriginMode() & TrackingOriginModeFlags.Floor) != 0)
+                {
+                    floor = true;
+                }
+            }
+            if (any)
+            {
+                originLift = floor ? 0f : 1.6f;
+            }
+        }
+
+        public static bool HeadPose(out Vector3 pos, out Quaternion rot)
         {
             pos = Vector3.zero;
             rot = Quaternion.identity;
+            InputDevice d = Get(ref headDevice, ref nextHead, XRNode.Head);
+            if (!d.isValid)
+            {
+                return false;
+            }
+            CheckOrigin();
+            bool ok = d.TryGetFeatureValue(CommonUsages.devicePosition, out pos) && d.TryGetFeatureValue(CommonUsages.deviceRotation, out rot);
+            if (!ok)
+            {
+                ok = d.TryGetFeatureValue(CommonUsages.centerEyePosition, out pos) && d.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot);
+            }
+            if (!ok)
+            {
+                return false;
+            }
+            pos.y += originLift;
+            return true;
+        }
+
+        public static bool HandPose(bool right, out Vector3 pos, out Quaternion rot)
+        {
+            pos = Vector3.zero;
+            rot = Quaternion.identity;
+            InputDevice d = right
+                ? Get(ref rightDevice, ref nextRight, XRNode.RightHand)
+                : Get(ref leftDevice, ref nextLeft, XRNode.LeftHand);
+            if (!d.isValid)
+            {
+                return false;
+            }
+            bool tracked;
+            if (d.TryGetFeatureValue(CommonUsages.isTracked, out tracked) && !tracked)
+            {
+                return false;
+            }
+            if (!d.TryGetFeatureValue(CommonUsages.devicePosition, out pos) || !d.TryGetFeatureValue(CommonUsages.deviceRotation, out rot))
+            {
+                return false;
+            }
+            pos.y += originLift;
+            return true;
+        }
+
+        // Tells the engine not to move this camera to the headset by itself. Cameras that sit inside a moving
+        // tracking space are placed by our own code instead (the same way the XR toolkits do it), so the
+        // result does not depend on how the engine would combine the headset pose with the parent.
+        public static void DriveExternally(Camera camera)
+        {
+            if (camera != null && VRActive)
+            {
+                XRDevice.DisableAutoXRCameraTracking(camera, true);
+            }
+        }
+
+        // copies the head pose onto a camera that sits inside the tracking space
+        public static bool ApplyHead(Transform camera)
+        {
+            Vector3 p;
+            Quaternion r;
+            if (!HeadPose(out p, out r))
+            {
+                return false;
+            }
+            camera.localPosition = p;
+            camera.localRotation = r;
+            return true;
+        }
+
+        public static void Buzz(bool right, float amplitude, float seconds)
+        {
+            InputDevice d = right ? rightDevice : leftDevice;
+            if (!d.isValid)
+            {
+                return;
+            }
+            HapticCapabilities caps;
+            if (d.TryGetHapticCapabilities(out caps) && caps.supportsImpulse)
+            {
+                d.SendHapticImpulse(0u, amplitude, seconds);
+            }
+        }
+
+        // ------------------------------------------------------------ buttons
+
+        static bool Analog(InputDevice d, InputFeatureUsage<float> usage, bool wasDown)
+        {
+            float v;
+            if (!d.isValid || !d.TryGetFeatureValue(usage, out v))
+            {
+                return false;
+            }
+            return wasDown ? v > 0.35f : v > 0.6f;
+        }
+
+        static bool Digital(InputDevice d, InputFeatureUsage<bool> usage)
+        {
+            bool v;
+            return d.isValid && d.TryGetFeatureValue(usage, out v) && v;
+        }
+
+        static float StickY(InputDevice d)
+        {
+            Vector2 v;
+            if (d.isValid && d.TryGetFeatureValue(CommonUsages.primary2DAxis, out v))
+            {
+                return v.y;
+            }
+            return 0f;
+        }
+
+        static void Sample()
+        {
+            if (sampledFrame == Time.frameCount)
+            {
+                return;
+            }
+            sampledFrame = Time.frameCount;
+            Array.Copy(now, before, ButtonCount);
+
+            InputDevice r = Get(ref rightDevice, ref nextRight, XRNode.RightHand);
+            InputDevice l = Get(ref leftDevice, ref nextLeft, XRNode.LeftHand);
+            now[(int)Btn.RTrigger] = Analog(r, CommonUsages.trigger, before[(int)Btn.RTrigger]);
+            now[(int)Btn.LTrigger] = Analog(l, CommonUsages.trigger, before[(int)Btn.LTrigger]);
+            now[(int)Btn.RGrip] = Analog(r, CommonUsages.grip, before[(int)Btn.RGrip]);
+            now[(int)Btn.LGrip] = Analog(l, CommonUsages.grip, before[(int)Btn.LGrip]);
+            now[(int)Btn.A] = Digital(r, CommonUsages.primaryButton);
+            now[(int)Btn.B] = Digital(r, CommonUsages.secondaryButton);
+            now[(int)Btn.X] = Digital(l, CommonUsages.primaryButton);
+            now[(int)Btn.Y] = Digital(l, CommonUsages.secondaryButton);
+            now[(int)Btn.RStick] = Digital(r, CommonUsages.primary2DAxisClick);
+            now[(int)Btn.LStick] = Digital(l, CommonUsages.primary2DAxisClick);
+            now[(int)Btn.Menu] = Digital(l, CommonUsages.menuButton);
+
+            // either thumbstick pushed forward or back, used for the car
+            float ry = StickY(r);
+            float ly = StickY(l);
+            float up = Mathf.Max(ry, ly);
+            float down = Mathf.Min(ry, ly);
+            now[(int)Btn.StickUp] = before[(int)Btn.StickUp] ? up > 0.4f : up > 0.7f;
+            now[(int)Btn.StickDown] = before[(int)Btn.StickDown] ? down < -0.4f : down < -0.7f;
+        }
+
+        public static bool Held(Btn b)
+        {
+            Sample();
+            return now[(int)b];
+        }
+
+        public static bool Pressed(Btn b)
+        {
+            Sample();
+            return now[(int)b] && !before[(int)b];
+        }
+
+        public static bool Released(Btn b)
+        {
+            Sample();
+            return !now[(int)b] && before[(int)b];
+        }
+
+        // any "select" input, used by the start screen
+        public static bool SelectPressed(bool right)
+        {
+            return Pressed(right ? Btn.RTrigger : Btn.LTrigger) || Pressed(right ? Btn.A : Btn.X);
+        }
+
+        // ------------------------------------------------------------ the old game reads keys and the mouse;
+        // these let the controllers stand in for them.
+
+        const int Down = 0;
+        const int Hold = 1;
+        const int Up = 2;
+
+        static bool Test(int mode, Btn b)
+        {
+            if (mode == Down)
+            {
+                return Pressed(b);
+            }
+            if (mode == Up)
+            {
+                return Released(b);
+            }
+            return Held(b);
+        }
+
+        static bool Mapped(KeyCode key, int mode)
+        {
             if (!VRActive)
             {
                 return false;
             }
-            Vector3 localPos = InputTracking.GetLocalPosition(node);
-            Quaternion localRot = InputTracking.GetLocalRotation(node);
-            if (origin != null)
+            switch (key)
             {
-                pos = origin.TransformPoint(localPos);
-                rot = origin.rotation * localRot;
-            }
-            else
-            {
-                pos = localPos;
-                rot = localRot;
-            }
-            return true;
-        }
-
-        public static float Trigger(bool right)
-        {
-            try
-            {
-                return Input.GetAxis(right ? "GTM RTrigger" : "GTM LTrigger");
-            }
-            catch (ArgumentException)
-            {
-                return Input.GetKey(right ? KeyCode.JoystickButton15 : KeyCode.JoystickButton14) ? 1f : 0f;
+                case KeyCode.E:          // use, open, pick up, start the car
+                    return Test(mode, Btn.RGrip) || Test(mode, Btn.A);
+                case KeyCode.R:          // hide, sleep, get in the car
+                    return Test(mode, Btn.X) || Test(mode, Btn.Y);
+                case KeyCode.F:          // hold to work on something
+                    return Test(mode, Btn.LGrip) || Test(mode, Btn.LTrigger);
+                case KeyCode.Space:      // drop
+                    return Test(mode, Btn.B);
+                case KeyCode.W:          // car forward
+                    return Test(mode, Btn.StickUp);
+                case KeyCode.S:          // car reverse
+                    return Test(mode, Btn.StickDown);
+                case KeyCode.Escape:     // skip the intro
+                    return Test(mode, Btn.Menu);
+                case KeyCode.C:
+                    return Test(mode, Btn.LStick);
+                default:
+                    return false;
             }
         }
 
-        public static float Grip(bool right)
+        public static bool KeyDown(KeyCode key)
         {
-            try
-            {
-                return Input.GetAxis(right ? "GTM RGrip" : "GTM LGrip");
-            }
-            catch (ArgumentException)
-            {
-                return 0f;
-            }
+            return Input.GetKeyDown(key) || Mapped(key, Down);
+        }
+
+        public static bool Key(KeyCode key)
+        {
+            return Input.GetKey(key) || Mapped(key, Hold);
+        }
+
+        public static bool KeyUp(KeyCode key)
+        {
+            return Input.GetKeyUp(key) || Mapped(key, Up);
+        }
+
+        public static bool MouseDown(int button)
+        {
+            return Input.GetMouseButtonDown(button) || (button == 0 && VRActive && Pressed(Btn.RTrigger));
         }
     }
 }

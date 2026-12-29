@@ -30,7 +30,7 @@ public class reverseCar : MonoBehaviour
 
 	public virtual void Update()
 	{
-		if (Input.GetKeyDown(KeyCode.S))
+		if (GTM.GTMInput.KeyDown(KeyCode.S))
 		{
 			if (!reverse1Played)
 			{

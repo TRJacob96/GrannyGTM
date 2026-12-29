@@ -72,11 +72,23 @@ namespace GTM
         readonly List<float> baseHeights = new List<float>();
         readonly List<Canvas> hiddenCanvases = new List<Canvas>();
         readonly List<Camera> hiddenCameras = new List<Camera>();
-        bool triggerWasDown;
+        readonly List<GTMStageButton> glows = new List<GTMStageButton>();
+        TextMesh status;
+        bool driven;
+        float nextStatus;
+        bool pointRight = true;
+        bool pointedWithHand;
+        float dwell;
+        GTMStageButton dwellTarget;
         bool starting;
 
         static readonly Color Ink = new Color(0.04f, 0.05f, 0.09f);
         static readonly Color Accent = new Color(0.42f, 0.9f, 0.45f);
+
+        public static bool IsOpen
+        {
+            get { return current != null; }
+        }
 
         public static void Open()
         {
@@ -119,13 +131,41 @@ namespace GTM
             BuildTitle();
             BuildCards();
             BuildColorBar();
+            BuildBrightness();
             BuildPlayButton();
+            BuildStatus();
             BuildLaser();
+        }
+
+        void OnEnable()
+        {
+            Application.onBeforeRender += BeforeRender;
+        }
+
+        void OnDisable()
+        {
+            Application.onBeforeRender -= BeforeRender;
         }
 
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+        }
+
+        // keep the view glued to the headset, and the pointer to the controller, as late as possible
+        void BeforeRender()
+        {
+            Drive();
+            GTMInput.ApplyHead(cam.transform);
+        }
+
+        void Drive()
+        {
+            if (!driven && GTMInput.VRActive)
+            {
+                driven = true;
+                GTMInput.DriveExternally(cam);
+            }
         }
 
         void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -298,7 +338,7 @@ namespace GTM
 
         void BuildColorBar()
         {
-            Vector3 pos = new Vector3(0f, 0.95f, 2.2f);
+            Vector3 pos = new Vector3(0f, 1.12f, 2.2f);
             Texture2D panel = GTMUI.RoundedRect(512, 128, 60, new Color(0.14f, 0.17f, 0.27f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.85f), new Color(1f, 1f, 1f, 0.18f), 3);
             Quad("Colour panel", pos, new Vector2(2.3f, 0.45f), panel, Color.white, 2100);
 
@@ -327,9 +367,44 @@ namespace GTM
             }
         }
 
+        void BuildBrightness()
+        {
+            float y = 0.77f;
+            Label("Brightness", new Vector3(-1.62f, y, 2.2f), Quaternion.identity, 0.0052f, new Color(0.7f, 0.78f, 0.95f), 2200);
+
+            Texture2D normal = GTMUI.RoundedRect(256, 80, 40, new Color(0.15f, 0.18f, 0.29f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.9f), new Color(1f, 1f, 1f, 0.2f), 3);
+            Texture2D chosen = GTMUI.RoundedRect(256, 80, 40, new Color(0.3f, 0.62f, 0.4f, 1f), new Color(0.18f, 0.45f, 0.3f, 1f), new Color(1f, 1f, 1f, 0.7f), 4);
+            int selected = GTMSettings.Brightness;
+            for (int i = 0; i < GTMSettings.BrightnessNames.Length; i++)
+            {
+                Vector3 pos = new Vector3((i - 1) * 0.72f, y, 2.2f);
+                GameObject pill = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                pill.name = "Brightness " + GTMSettings.BrightnessNames[i];
+                pill.transform.SetParent(transform, false);
+                pill.transform.localPosition = pos;
+                pill.transform.localScale = new Vector3(0.64f, 0.2f, 1f);
+                pill.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(normal, Color.white, 2100);
+                GTMStageButton b = pill.AddComponent<GTMStageButton>();
+                b.view = pill.GetComponent<Renderer>();
+                b.normalTex = normal;
+                b.selectedTex = chosen;
+                b.selected = i == selected;
+                b.hoverScale = 1.07f;
+                int captured = i;
+                b.onClick = delegate { PickBrightness(captured); };
+                glows.Add(b);
+                Label(GTMSettings.BrightnessNames[i], pos + new Vector3(0f, 0f, -0.02f), Quaternion.identity, 0.0062f, Color.white, 2200);
+            }
+        }
+
+        void BuildStatus()
+        {
+            status = Label(GTMInput.Describe(), new Vector3(0f, 0.09f, 2.2f), Quaternion.identity, 0.0042f, new Color(0.62f, 0.7f, 0.85f), 2200);
+        }
+
         void BuildPlayButton()
         {
-            Vector3 pos = new Vector3(0f, 0.42f, 2.2f);
+            Vector3 pos = new Vector3(0f, 0.4f, 2.2f);
             Texture2D tex = GTMUI.RoundedRect(512, 128, 62, new Color(0.45f, 0.92f, 0.5f, 1f), new Color(0.2f, 0.65f, 0.35f, 1f), new Color(1f, 1f, 1f, 0.5f), 3);
             GameObject btn = GameObject.CreatePrimitive(PrimitiveType.Quad);
             btn.name = "Play";
@@ -386,6 +461,15 @@ namespace GTM
             }
         }
 
+        void PickBrightness(int index)
+        {
+            GTMSettings.Brightness = index;
+            for (int i = 0; i < glows.Count; i++)
+            {
+                glows[i].selected = i == index;
+            }
+        }
+
         void StartGame()
         {
             starting = true;
@@ -417,6 +501,9 @@ namespace GTM
 
         void Update()
         {
+            Drive();
+            GTMInput.ApplyHead(cam.transform);
+
             Ray ray;
             bool click;
             bool haveRay = GetRay(out ray, out click);
@@ -434,6 +521,10 @@ namespace GTM
             {
                 hover.hovered = false;
             }
+            if (hit != null && hit != hover && pointedWithHand)
+            {
+                GTMInput.Buzz(pointRight, 0.12f, 0.03f);
+            }
             hover = hit;
             if (hover != null)
             {
@@ -441,6 +532,10 @@ namespace GTM
                 if (click && hover.onClick != null)
                 {
                     hover.Pulse();
+                    if (pointedWithHand)
+                    {
+                        GTMInput.Buzz(pointRight, 0.4f, 0.06f);
+                    }
                     Action act = hover.onClick;
                     act();
                     if (current != this)
@@ -450,16 +545,25 @@ namespace GTM
                 }
             }
 
-            bool vr = GTMInput.VRActive;
-            laser.enabled = haveRay && vr;
-            dot.gameObject.SetActive(haveRay && vr);
-            if (laser.enabled)
+            // the beam and the dot are shown for the controller and for the gaze pointer, never for the mouse
+            bool beam = haveRay && (pointedWithHand || GTMInput.VRActive);
+            laser.enabled = beam;
+            dot.gameObject.SetActive(beam);
+            if (beam)
             {
                 Vector3 end = ray.origin + ray.direction * reach;
-                laser.SetPosition(0, ray.origin);
+                laser.SetPosition(0, pointedWithHand ? ray.origin + ray.direction * 0.05f : ray.origin + ray.direction * 0.5f + Vector3.down * 0.05f);
                 laser.SetPosition(1, end);
-                dot.position = end;
+                dot.position = end - ray.direction * 0.01f;
                 dot.rotation = cam.transform.rotation;
+                float size = Mathf.Max(0.02f, reach * 0.011f);
+                dot.localScale = new Vector3(size, size, 1f);
+            }
+
+            if (Time.unscaledTime >= nextStatus)
+            {
+                nextStatus = Time.unscaledTime + 0.5f;
+                status.text = GTMInput.Describe();
             }
 
             // previews turn slowly and bob a little
@@ -473,19 +577,66 @@ namespace GTM
             }
         }
 
+        // Returns the pointing ray. A controller is used when there is one (the last one that pressed a
+        // button wins), then the gaze with a short dwell click, then the mouse.
         bool GetRay(out Ray ray, out bool click)
         {
             click = false;
-            Vector3 pos;
-            Quaternion rot;
-            if (GTMInput.TryPose(XRNode.RightHand, cam.transform.parent, out pos, out rot))
+            Transform space = cam.transform.parent;
+
+            Vector3 rp, lp;
+            Quaternion rr, lr;
+            bool haveRight = GTMInput.HandPose(true, out rp, out rr);
+            bool haveLeft = GTMInput.HandPose(false, out lp, out lr);
+            if (haveRight || haveLeft)
             {
-                ray = new Ray(pos, rot * Vector3.forward);
-                bool down = GTMInput.Trigger(true) > 0.6f;
-                click = down && !triggerWasDown;
-                triggerWasDown = down;
+                if (haveLeft && GTMInput.SelectPressed(false))
+                {
+                    pointRight = false;
+                }
+                else if (haveRight && GTMInput.SelectPressed(true))
+                {
+                    pointRight = true;
+                }
+                else if (pointRight && !haveRight)
+                {
+                    pointRight = false;
+                }
+                else if (!pointRight && !haveLeft)
+                {
+                    pointRight = true;
+                }
+                Vector3 pos = pointRight ? rp : lp;
+                Quaternion rot = pointRight ? rr : lr;
+                ray = new Ray(space.TransformPoint(pos), space.rotation * rot * Vector3.forward);
+                click = GTMInput.SelectPressed(pointRight);
+                pointedWithHand = true;
+                dwell = 0f;
                 return true;
             }
+            pointedWithHand = false;
+
+            if (GTMInput.VRActive && GTMInput.HeadTracked)
+            {
+                ray = new Ray(cam.transform.position, cam.transform.forward);
+                click = GTMInput.SelectPressed(true) || GTMInput.SelectPressed(false);
+                if (hover != null && hover == dwellTarget)
+                {
+                    dwell += Time.deltaTime;
+                    if (dwell > 1.4f)
+                    {
+                        click = true;
+                        dwell = 0f;
+                    }
+                }
+                else
+                {
+                    dwell = 0f;
+                }
+                dwellTarget = hover;
+                return true;
+            }
+
             ray = cam.ScreenPointToRay(Input.mousePosition);
             click = Input.GetMouseButtonDown(0);
             return true;
