@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -73,7 +74,10 @@ namespace GTM
         readonly List<Canvas> hiddenCanvases = new List<Canvas>();
         readonly List<Camera> hiddenCameras = new List<Camera>();
         readonly List<GTMStageButton> glows = new List<GTMStageButton>();
+        readonly List<GTMStageButton> sizes = new List<GTMStageButton>();
         TextMesh status;
+        TextMesh problem;
+        TextMesh loading;
         bool driven;
         float nextStatus;
         bool pointRight = true;
@@ -132,6 +136,7 @@ namespace GTM
             BuildCards();
             BuildColorBar();
             BuildBrightness();
+            BuildSize();
             BuildPlayButton();
             BuildStatus();
             BuildLaser();
@@ -338,7 +343,7 @@ namespace GTM
 
         void BuildColorBar()
         {
-            Vector3 pos = new Vector3(0f, 1.12f, 2.2f);
+            Vector3 pos = new Vector3(0f, 1.34f, 2.2f);
             Texture2D panel = GTMUI.RoundedRect(512, 128, 60, new Color(0.14f, 0.17f, 0.27f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.85f), new Color(1f, 1f, 1f, 0.18f), 3);
             Quad("Colour panel", pos, new Vector2(2.3f, 0.45f), panel, Color.white, 2100);
 
@@ -369,20 +374,30 @@ namespace GTM
 
         void BuildBrightness()
         {
-            float y = 0.77f;
-            Label("Brightness", new Vector3(-1.62f, y, 2.2f), Quaternion.identity, 0.0052f, new Color(0.7f, 0.78f, 0.95f), 2200);
+            BuildRow("Brightness", GTMSettings.BrightnessNames, GTMSettings.Brightness, 1.06f, 0.94f, 0.68f, 0.64f, glows, PickBrightness);
+        }
+
+        void BuildSize()
+        {
+            BuildRow("Body size", GTMSettings.SizeNames, GTMSettings.Size, 0.77f, 0.65f, 0.82f, 0.76f, sizes, PickSize);
+        }
+
+        // a title with a row of choices under it
+        void BuildRow(string title, string[] names, int selected, float labelY, float rowY, float spacing, float width, List<GTMStageButton> into, Action<int> pick)
+        {
+            Label(title, new Vector3(0f, labelY, 2.2f), Quaternion.identity, 0.0052f, new Color(0.7f, 0.78f, 0.95f), 2200);
 
             Texture2D normal = GTMUI.RoundedRect(256, 80, 40, new Color(0.15f, 0.18f, 0.29f, 0.85f), new Color(0.08f, 0.1f, 0.18f, 0.9f), new Color(1f, 1f, 1f, 0.2f), 3);
             Texture2D chosen = GTMUI.RoundedRect(256, 80, 40, new Color(0.3f, 0.62f, 0.4f, 1f), new Color(0.18f, 0.45f, 0.3f, 1f), new Color(1f, 1f, 1f, 0.7f), 4);
-            int selected = GTMSettings.Brightness;
-            for (int i = 0; i < GTMSettings.BrightnessNames.Length; i++)
+            float middle = (names.Length - 1) * 0.5f;
+            for (int i = 0; i < names.Length; i++)
             {
-                Vector3 pos = new Vector3((i - 1) * 0.72f, y, 2.2f);
+                Vector3 pos = new Vector3((i - middle) * spacing, rowY, 2.2f);
                 GameObject pill = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                pill.name = "Brightness " + GTMSettings.BrightnessNames[i];
+                pill.name = title + " " + names[i];
                 pill.transform.SetParent(transform, false);
                 pill.transform.localPosition = pos;
-                pill.transform.localScale = new Vector3(0.64f, 0.2f, 1f);
+                pill.transform.localScale = new Vector3(width, 0.2f, 1f);
                 pill.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(normal, Color.white, 2100);
                 GTMStageButton b = pill.AddComponent<GTMStageButton>();
                 b.view = pill.GetComponent<Renderer>();
@@ -391,26 +406,29 @@ namespace GTM
                 b.selected = i == selected;
                 b.hoverScale = 1.07f;
                 int captured = i;
-                b.onClick = delegate { PickBrightness(captured); };
-                glows.Add(b);
-                Label(GTMSettings.BrightnessNames[i], pos + new Vector3(0f, 0f, -0.02f), Quaternion.identity, 0.0062f, Color.white, 2200);
+                b.onClick = delegate { pick(captured); };
+                into.Add(b);
+                Label(names[i], pos + new Vector3(0f, 0f, -0.02f), Quaternion.identity, 0.0062f, Color.white, 2200);
             }
         }
 
         void BuildStatus()
         {
-            status = Label(GTMInput.Describe(), new Vector3(0f, 0.09f, 2.2f), Quaternion.identity, 0.0042f, new Color(0.62f, 0.7f, 0.85f), 2200);
+            status = Label(GTMInput.Describe(), new Vector3(0f, 0.15f, 2.2f), Quaternion.identity, 0.0042f, new Color(0.62f, 0.7f, 0.85f), 2200);
+            problem = Label(GTMDiagnostics.Summary(), new Vector3(0f, 0.08f, 2.2f), Quaternion.identity, 0.0036f, new Color(1f, 0.72f, 0.5f), 2200);
+            loading = Label("Loading...", new Vector3(0f, 1.7f, 2.0f), Quaternion.identity, 0.02f, Color.white, 2300);
+            loading.gameObject.SetActive(false);
         }
 
         void BuildPlayButton()
         {
-            Vector3 pos = new Vector3(0f, 0.4f, 2.2f);
+            Vector3 pos = new Vector3(0f, 0.36f, 2.2f);
             Texture2D tex = GTMUI.RoundedRect(512, 128, 62, new Color(0.45f, 0.92f, 0.5f, 1f), new Color(0.2f, 0.65f, 0.35f, 1f), new Color(1f, 1f, 1f, 0.5f), 3);
             GameObject btn = GameObject.CreatePrimitive(PrimitiveType.Quad);
             btn.name = "Play";
             btn.transform.SetParent(transform, false);
             btn.transform.localPosition = pos;
-            btn.transform.localScale = new Vector3(1.5f, 0.38f, 1f);
+            btn.transform.localScale = new Vector3(1.5f, 0.34f, 1f);
             btn.GetComponent<Renderer>().sharedMaterial = GTMUI.Flat(tex, Color.white, 2100);
             GTMStageButton b = btn.AddComponent<GTMStageButton>();
             b.view = btn.GetComponent<Renderer>();
@@ -470,11 +488,65 @@ namespace GTM
             }
         }
 
+        void PickSize(int index)
+        {
+            GTMSettings.Size = index;
+            for (int i = 0; i < sizes.Count; i++)
+            {
+                sizes[i].selected = i == index;
+            }
+        }
+
+        // The house is big. Loading it in one go freezes the headset for seconds (and Android may decide the app
+        // has hung), so it loads in the background while this screen stays alive and says so.
         void StartGame()
         {
+            if (starting)
+            {
+                return;
+            }
             starting = true;
-            Close();
-            SceneManager.LoadScene("Scene");
+
+            // only the camera and the loading text stay on screen
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                GameObject child = transform.GetChild(i).gameObject;
+                if (child != cam.gameObject && child != loading.gameObject)
+                {
+                    child.SetActive(false);
+                }
+            }
+            loading.gameObject.SetActive(true);
+            loading.text = "Loading...";
+            StartCoroutine(LoadGame());
+        }
+
+        IEnumerator LoadGame()
+        {
+            // let the "Loading..." text reach the screen first
+            yield return null;
+            yield return null;
+            GTMDiagnostics.GameStarting();
+            AsyncOperation op = null;
+            try
+            {
+                op = SceneManager.LoadSceneAsync("Scene");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("GTM: could not start loading the game: " + e.Message);
+            }
+            if (op == null)
+            {
+                starting = false;
+                loading.text = "Could not load the game";
+                yield break;
+            }
+            while (!op.isDone)
+            {
+                loading.text = "Loading... " + Mathf.RoundToInt(Mathf.Clamp01(op.progress / 0.9f) * 100f) + "%";
+                yield return null;
+            }
         }
 
         public void Close()
@@ -503,6 +575,10 @@ namespace GTM
         {
             Drive();
             GTMInput.ApplyHead(cam.transform);
+            if (starting)
+            {
+                return;
+            }
 
             Ray ray;
             bool click;
@@ -564,6 +640,7 @@ namespace GTM
             {
                 nextStatus = Time.unscaledTime + 0.5f;
                 status.text = GTMInput.Describe();
+                problem.text = GTMDiagnostics.Summary();
             }
 
             // previews turn slowly and bob a little

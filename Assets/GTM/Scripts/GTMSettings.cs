@@ -1,64 +1,49 @@
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace GTM
 {
-    // Options chosen on the start screen. Granny is very dark on purpose, so brightness comes first.
+    // Options chosen on the start screen.
     public static class GTMSettings
     {
-        public static readonly string[] BrightnessNames = { "Dark", "Brighter", "Bright" };
+        public static readonly string[] BrightnessNames = { "Dark", "Bright", "Brighter", "Full" };
+        public static readonly string[] SizeNames = { "Small", "Medium", "Large" };
 
-        const string BrightnessKey = "GTM.Brightness";
+        // new keys: the brightness scale changed, and everybody should start on the brightest setting
+        const string BrightnessKey = "GTM.Light";
+        const string SizeKey = "GTM.Body";
 
         public static int Brightness
         {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt(BrightnessKey, 2), 0, BrightnessNames.Length - 1); }
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(BrightnessKey, BrightnessNames.Length - 1), 0, BrightnessNames.Length - 1); }
             set { PlayerPrefs.SetInt(BrightnessKey, value); PlayerPrefs.Save(); }
         }
 
-        static readonly float[] ambient = { 0f, 0.3f, 0.55f };
-        static readonly float[] lampIntensity = { 0f, 0.55f, 0.9f };
-        static readonly float[] lampRange = { 0f, 7f, 10f };
-        static readonly float[] glowIntensity = { 0f, 0.7f, 1f };
-
-        // lifts the flat ambient light of the scene and adds a soft lamp on the head and glow on the hands
-        public static void ApplyLighting(Transform head, Transform left, Transform right)
+        public static int Size
         {
-            int level = Brightness;
-            if (level <= 0)
-            {
-                return;
-            }
-            float a = ambient[level];
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(a, a * 1.04f, a * 1.2f);
-
-            // the head lamp is always drawn per pixel, even where the scene already uses up its pixel light budget
-            Light lamp = AddLight(head, new Vector3(0f, 0.1f, 0.15f), lampRange[level], lampIntensity[level], new Color(1f, 0.93f, 0.8f));
-            if (lamp != null)
-            {
-                lamp.renderMode = LightRenderMode.ForcePixel;
-            }
-            AddLight(left, new Vector3(0f, 0.05f, 0.05f), 2f, glowIntensity[level], new Color(1f, 0.85f, 0.6f));
-            AddLight(right, new Vector3(0f, 0.05f, 0.05f), 2f, glowIntensity[level], new Color(1f, 0.85f, 0.6f));
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(SizeKey, SizeNames.Length - 1), 0, SizeNames.Length - 1); }
+            set { PlayerPrefs.SetInt(SizeKey, value); PlayerPrefs.Save(); }
         }
 
-        static Light AddLight(Transform parent, Vector3 offset, float range, float intensity, Color color)
+        public struct Body
         {
-            if (parent == null)
-            {
-                return null;
-            }
-            GameObject go = new GameObject("GTM Light");
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = offset;
-            Light l = go.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.range = range;
-            l.intensity = intensity;
-            l.color = color;
-            l.shadows = LightShadows.None;
-            return l;
+            public float rest;        // head height above the ground when standing up straight
+            public float head;        // head collider radius
+            public float radius;      // body collider radius
+            public float jumpCap;     // fastest launch
+            public float jumpMul;     // how much of the hand's speed a push turns into
+        }
+
+        // Granny is about 1.75 m tall. "Large" is a little smaller than her; the others are for smaller players.
+        static readonly Body[] bodies =
+        {
+            new Body { rest = 1.00f, head = 0.15f, radius = 0.17f, jumpCap = 6.5f, jumpMul = 1.1f },
+            new Body { rest = 1.20f, head = 0.16f, radius = 0.19f, jumpCap = 6.8f, jumpMul = 1.0f },
+            new Body { rest = 1.40f, head = 0.17f, radius = 0.20f, jumpCap = 7.0f, jumpMul = 0.95f },
+        };
+
+        public static Body CurrentBody
+        {
+            get { return bodies[Size]; }
         }
     }
 }

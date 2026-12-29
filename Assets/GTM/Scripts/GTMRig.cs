@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityStandardAssets.Characters.FirstPerson;
 
@@ -5,10 +7,10 @@ namespace GTM
 {
     // Takes over Granny's player in VR.
     //
-    // Granny's own first person controller (sticks, mouse look, head bob) is switched off. The headset drives
-    // the camera, the controllers drive two hands, and GTMLocomotion moves the whole tracking space when a
-    // hand pushes on something. Granny's player object is kept as a small body that follows the head, so her
-    // triggers, doors and hiding spots still work.
+    // Granny's own first person controller (sticks, mouse look, head bob) is switched off. The headset drives the
+    // camera, the hands are two spheres that can touch the house, and GTMGorilla (the Gorilla Tag locomotion) moves
+    // you when a hand pushes on something. Granny's player object stays as a thin body under the head, so her
+    // triggers, doors and hiding spots keep working; her pick up / use / shoot scripts point where the hand points.
     [DefaultExecutionOrder(-200)]
     public class GTMRig : MonoBehaviour
     {
@@ -20,19 +22,25 @@ namespace GTM
         Transform root;
         Camera cam;
         Transform pivot;
+        Transform branch;          // the part of the player object that carries the camera
         CharacterController capsule;
         GTMAvatar avatar;
-        GTMHandTracker hands;
         GTMToast toast;
         GTMFade fade;
-        readonly GTMLocomotion loco = new GTMLocomotion();
+        GTMGorilla gorilla;
+        GTMInteract interact;
+        GTMHud hud;
+        Transform leftTarget;
+        Transform rightTarget;
         readonly GTMCameras others = new GTMCameras();
 
-        Vector3 anchor;
-        Quaternion rigRot = Quaternion.identity;
         Vector3 lastHeadPos = new Vector3(0f, 1.6f, 0f);
         Quaternion lastHeadRot = Quaternion.identity;
         Vector3 lastRootPos;
+        Vector3 safeHead;
+        bool haveSafe;
+        float nextSafe;
+        float nextIgnore;
 
         bool started;
         bool attached;
@@ -42,6 +50,7 @@ namespace GTM
         bool changedTime;
         float introStart;
         float nextSearch;
+        readonly HashSet<string> reported = new HashSet<string>();
 
         public static GTMRig Create()
         {
@@ -69,9 +78,31 @@ namespace GTM
             others.Restore();
         }
 
+        // a problem in one frame must never take the whole game down: log it once and carry on
+        void Report(Exception e)
+        {
+            string key = e.GetType().Name + ":" + e.Message;
+            if (reported.Add(key) && reported.Count < 12)
+            {
+                Debug.LogError("GTM: " + e);
+            }
+        }
+
         // ------------------------------------------------------------ per frame
 
         void Update()
+        {
+            try
+            {
+                Step();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+        }
+
+        void Step()
         {
             others.Restore();
             if (!GTMInput.VRActive)
@@ -85,9 +116,11 @@ namespace GTM
             }
             if (GTMCharacterStage.IsOpen)
             {
+                interact.Hide();
                 return;
             }
             others.Poll(false);
+            RefreshHead();
 
             if (!attached)
             {
@@ -97,12 +130,14 @@ namespace GTM
                     TryAttach();
                 }
                 CheckIntroTimeout();
+                CutsceneStep();
                 return;
             }
             if (root == null || cam == null)
             {
                 attached = false;
                 active = false;
+                gorilla.SetFrozen(true);
                 return;
             }
 
@@ -118,10 +153,15 @@ namespace GTM
                 {
                     OnAppeared();
                 }
+                else
+                {
+                    gorilla.SetFrozen(true);
+                }
             }
             if (!active)
             {
                 CheckIntroTimeout();
+                CutsceneStep();
                 return;
             }
 
@@ -130,40 +170,64 @@ namespace GTM
                 controller.enabled = false;
             }
             FollowGameTeleports();
+            if (Time.unscaledTime >= nextIgnore)
+            {
+                // colliders on Granny's player object can come and go (hiding, being caught); keep them out of the way
+                nextIgnore = Time.unscaledTime + 2f;
+                gorilla.Ignore(root);
+            }
 
-            RefreshHead();
             Vector3 lp, rp;
             Quaternion lr, rr;
             bool haveLeft = GTMInput.HandPose(false, out lp, out lr);
             bool haveRight = GTMInput.HandPose(true, out rp, out rr);
-            anchor = loco.Step(anchor, rigRot, lastHeadPos, haveLeft, lp, haveRight, rp, Time.deltaTime);
+            gorilla.SetTracking(lastHeadPos, lastHeadRot, haveLeft, lp, lr, haveRight, rp, rr);
+            gorilla.Tick(Time.deltaTime);
+            SafetyNet();
             Place();
+
+            interact.Tick(haveLeft, gorilla.LeftHand, gorilla.LeftHandRotation, haveRight, gorilla.RightHand, gorilla.RightHandRotation, cam.transform, true);
+            HudClick();
         }
 
         void LateUpdate()
         {
-            if (started && attached && active && !GTMCharacterStage.IsOpen)
+            try
             {
-                Place();
+                if (started && attached && active && !GTMCharacterStage.IsOpen && GTMInput.VRActive)
+                {
+                    Place();
+                }
+            }
+            catch (Exception e)
+            {
+                Report(e);
             }
         }
 
         // the last moment before the frame is drawn
         void BeforeRender()
         {
-            if (!started || !GTMInput.VRActive)
+            try
             {
-                return;
-            }
-            if (attached && active && !GTMCharacterStage.IsOpen)
-            {
-                Place();
-            }
-            else
-            {
+                if (!started || !GTMInput.VRActive)
+                {
+                    return;
+                }
                 RefreshHead();
+                bool play = attached && active && !GTMCharacterStage.IsOpen;
+                if (play)
+                {
+                    gorilla.SetHead(lastHeadPos, lastHeadRot);
+                    Place();
+                }
+                others.Apply(lastHeadPos, lastHeadRot);
+                PlaceHud(play);
             }
-            others.Apply(lastHeadPos, lastHeadRot);
+            catch (Exception e)
+            {
+                Report(e);
+            }
         }
 
         void RefreshHead()
@@ -177,10 +241,83 @@ namespace GTM
             }
         }
 
+        // while the game has the camera (hiding, being caught, the ending, the forest) there is no body, only the
+        // pointer and the messages, so buttons in the game can still be pressed
+        void CutsceneStep()
+        {
+            if (interact == null)
+            {
+                return;
+            }
+            if (!others.HasPrimary)
+            {
+                interact.Hide();
+                return;
+            }
+            Vector3 lp, rp, wl, wr;
+            Quaternion lr, rr, ql, qr;
+            bool haveLeft = GTMInput.HandPose(false, out lp, out lr);
+            bool haveRight = GTMInput.HandPose(true, out rp, out rr);
+            others.ToWorld(lp, lr, out wl, out ql);
+            others.ToWorld(rp, rr, out wr, out qr);
+            interact.Tick(haveLeft, wl, ql, haveRight, wr, qr, others.PrimaryCamera.transform, !intro);
+            HudClick();
+        }
+
+        void HudClick()
+        {
+            if (hud == null || interact == null)
+            {
+                return;
+            }
+            bool right = interact.AimRight;
+            if (GTMInput.Pressed(right ? Btn.RTrigger : Btn.LTrigger) && hud.Click(interact.AimRay))
+            {
+                GTMInput.Buzz(right, 0.5f, 0.06f);
+            }
+        }
+
+        void PlaceHud(bool play)
+        {
+            if (hud == null)
+            {
+                return;
+            }
+            if (GTMCharacterStage.IsOpen)
+            {
+                hud.Place(Vector3.zero, Quaternion.identity, false, Vector3.zero, false);
+            }
+            else if (play)
+            {
+                hud.Place(gorilla.HeadWorld, gorilla.HeadRotation, interact.HasHit, interact.HitPoint, true);
+            }
+            else if (others.HasPrimary)
+            {
+                Vector3 p;
+                Quaternion r;
+                others.ToWorld(lastHeadPos, lastHeadRot, out p, out r);
+                hud.Place(p, r, interact.HasHit, interact.HitPoint, true);
+            }
+            else
+            {
+                hud.Place(Vector3.zero, Quaternion.identity, false, Vector3.zero, false);
+            }
+        }
+
         // ------------------------------------------------------------ the wake up
 
         void Begin()
         {
+            GTMLight.ApplyScene();
+
+            gorilla = new GTMGorilla();
+            gorilla.Create(transform);
+            gorilla.onHandHit = delegate(bool right) { GTMInput.Buzz(right, 0.35f, 0.04f); };
+            interact = new GTMInteract();
+            interact.Create(transform);
+            hud = new GTMHud();
+            hud.Create(transform, null);
+
             TryAttach();
             others.Poll(true);
             if (attached && !root.gameObject.activeInHierarchy)
@@ -217,7 +354,7 @@ namespace GTM
 
         void TryAttach()
         {
-            if (attached || !GTMInput.VRActive)
+            if (attached || !GTMInput.VRActive || gorilla == null)
             {
                 return;
             }
@@ -259,6 +396,33 @@ namespace GTM
                 pivot = p.transform;
             }
 
+            // The player object is scaled up (about 1.55 wide and tall, 1 deep). A headset reads the scale of
+            // everything above the camera as the scale of the world, so the part that carries the camera is scaled
+            // back to 1, and the box Granny's eyes look for is made as big as it was.
+            branch = cam.transform;
+            while (branch.parent != null && branch.parent != root)
+            {
+                branch = branch.parent;
+            }
+            if (branch.parent != root)
+            {
+                branch = null;
+            }
+            else
+            {
+                Vector3 s = root.lossyScale;
+                CharacterController eyes = cam.GetComponent<CharacterController>();
+                if (eyes != null)
+                {
+                    float across = Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z));
+                    float up = Mathf.Abs(s.y);
+                    eyes.radius *= across;
+                    eyes.height *= up;
+                    eyes.center = new Vector3(eyes.center.x * across, eyes.center.y * up, eyes.center.z * across);
+                }
+                NeutraliseScale();
+            }
+
             controller.enabled = false;
             foreach (mouseLook look in root.GetComponentsInChildren<mouseLook>(true))
             {
@@ -270,34 +434,61 @@ namespace GTM
                 body.useGravity = false;
             }
             capsule = root.GetComponent<CharacterController>();
-            if (capsule != null)
-            {
-                capsule.radius = loco.bodyRadius;
-                capsule.stepOffset = Mathf.Min(capsule.stepOffset, 0.1f);
-            }
             cam.stereoTargetEye = StereoTargetEyeMask.Both;
             cam.nearClipPlane = Mathf.Min(cam.nearClipPlane, 0.05f);
             GTMInput.DriveExternally(cam);
-            loco.ignoreRoot = root;
 
-            hands = GTMHandTracker.Create(cam.transform, pivot, transform);
+            leftTarget = new GameObject("Left Hand Target").transform;
+            rightTarget = new GameObject("Right Hand Target").transform;
+            leftTarget.SetParent(transform, false);
+            rightTarget.SetParent(transform, false);
             avatar = GTMAvatar.Create(GTMCharacters.SelectedId, 1f);
             if (avatar != null)
             {
                 avatar.transform.SetParent(transform, false);
                 avatar.headTarget = cam.transform;
-                avatar.leftTarget = hands.left;
-                avatar.rightTarget = hands.right;
+                avatar.leftTarget = leftTarget;
+                avatar.rightTarget = rightTarget;
                 avatar.SetHeadVisible(false);
                 avatar.gameObject.SetActive(false);
             }
             toast = GTMToast.Create(cam.transform);
             fade = GTMFade.Create(cam.transform);
-            GTMSettings.ApplyLighting(cam.transform, hands.left, hands.right);
+            GTMLight.AttachLamp(cam.transform);
+            interact.Retarget(root);
 
             attached = true;
             active = false;
             Debug.Log("GTM: took over the player '" + root.name + "' with camera '" + cam.name + "' (" + GTMInput.Describe() + "), " + others.Count + " other cameras handled");
+        }
+
+        // sizes the body from the choice on the start screen and from how tall the player really is
+        void ApplyBody()
+        {
+            GTMSettings.Body b = GTMSettings.CurrentBody;
+            // standing with the arms hanging, the hands are about half a body height under the head; the virtual
+            // arms are made long enough that a small reach down touches the floor
+            float stand = Mathf.Clamp(lastHeadPos.y, 1.2f, 2.0f);
+            float arms = Mathf.Clamp(b.rest / (0.55f * stand), 1.35f, 2.3f);
+            gorilla.Configure(b.rest, b.head, b.radius, arms, b.jumpCap, b.jumpMul);
+
+            if (avatar != null && avatar.Info != null)
+            {
+                float drop = Mathf.Max(0.3f, -Mathf.Min(avatar.Info.wristL.y, avatar.Info.wristR.y));
+                avatar.size = Mathf.Clamp(b.rest / drop, 0.9f, 1.5f);
+            }
+            if (capsule != null)
+            {
+                // Granny's player object is scaled up; the numbers below are in its own units
+                Vector3 s = root.lossyScale;
+                float sy = Mathf.Max(0.01f, Mathf.Abs(s.y));
+                float sxz = Mathf.Max(0.01f, Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)));
+                float worldHeight = b.rest + 0.15f;
+                capsule.height = worldHeight / sy;
+                capsule.radius = Mathf.Min(0.22f / sxz, capsule.height * 0.45f);
+                capsule.center = new Vector3(0f, capsule.height * 0.5f, 0f);
+                capsule.stepOffset = Mathf.Min(capsule.stepOffset, 0.1f);
+            }
         }
 
         // the first time the player shows up (and every time the game puts them back after a hiding spot)
@@ -308,7 +499,9 @@ namespace GTM
                 EndIntro();
             }
             RefreshHead();
+            ApplyBody();
             bool first = !introduced;
+            float rest = gorilla.restHeight + 0.03f;
             if (first)
             {
                 introduced = true;
@@ -316,19 +509,16 @@ namespace GTM
                 // stand where Granny's camera was, looking where it looked
                 Vector3 eye = cam.transform.position;
                 float facing = Yaw(cam.transform.rotation);
-                rigRot = Quaternion.Euler(0f, facing - Yaw(lastHeadRot), 0f);
+                float yaw = facing - Yaw(lastHeadRot);
 
                 float ground;
                 Vector3 head = eye;
-                head.y = FindGround(eye, out ground) ? ground + loco.RestHeadHeight : root.position.y + loco.RestHeadHeight;
-                anchor = head - rigRot * lastHeadPos;
-                loco.Reset();
-                lastRootPos = root.position;
-                Place();
+                head.y = (FindGround(eye, out ground) ? ground : root.position.y) + rest;
+                gorilla.PlaceHead(head, yaw, lastHeadPos);
 
                 if (GTMInput.HandTracked(false) || GTMInput.HandTracked(true))
                 {
-                    toast.Show("Push off walls and the floor with your hands to move\nGrip or A: use    Trigger: shoot    X / Y: hide    B: drop\n" + GTMInput.Describe(), 12f);
+                    toast.Show("Push off walls and the floor with your hands to move\nGrip: grab, open, use    Trigger: shoot    B: drop    X / Y: hide\n" + GTMInput.Describe(), 12f);
                 }
                 else
                 {
@@ -337,22 +527,31 @@ namespace GTM
             }
             else
             {
-                FollowGameTeleports();
-                loco.Reset();
-                lastRootPos = root.position;
+                // the game may have put the player somewhere else (a bed, the car, a hiding spot): stand there
+                float ground;
+                Vector3 at = root.position;
+                Vector3 head = at;
+                head.y = (FindGround(at + Vector3.up * 0.7f, out ground) ? ground : at.y) + rest;
+                gorilla.PlaceHead(head, gorilla.Root.eulerAngles.y, lastHeadPos);
             }
+            lastRootPos = root.position;
+            haveSafe = false;
+            gorilla.SetFrozen(false);
+            gorilla.Ignore(root);
+            nextIgnore = Time.unscaledTime + 2f;
+            Place();
             fade.Begin(first ? 1.6f : 0.6f);
         }
 
         bool FindGround(Vector3 from, out float groundY)
         {
             groundY = 0f;
-            RaycastHit[] hits = Physics.RaycastAll(from + Vector3.up * 0.3f, Vector3.down, 6f, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(from + Vector3.up * 0.3f, Vector3.down, 8f, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             bool found = false;
             for (int i = 0; i < hits.Length; i++)
             {
-                if (hits[i].collider.transform.IsChildOf(root))
+                if (hits[i].collider.transform.IsChildOf(root) || hits[i].collider.gameObject.layer == gorilla.layer)
                 {
                     continue;
                 }
@@ -372,9 +571,55 @@ namespace GTM
             Vector3 moved = root.position - lastRootPos;
             if (moved.sqrMagnitude > 0.0025f)
             {
-                anchor += moved;
-                loco.Reset();
+                gorilla.Shift(moved);
                 lastRootPos = root.position;
+                haveSafe = false;
+            }
+        }
+
+        // if something goes badly wrong (a bad number, falling out of the world), go back to the last good spot
+        void SafetyNet()
+        {
+            Vector3 head = gorilla.HeadWorld;
+            bool bad = float.IsNaN(head.x) || float.IsNaN(head.y) || float.IsNaN(head.z) ||
+                       float.IsInfinity(head.x) || float.IsInfinity(head.y) || float.IsInfinity(head.z);
+            if (!bad && haveSafe && head.y < safeHead.y - 30f)
+            {
+                bad = true;
+            }
+            if (bad)
+            {
+                if (haveSafe)
+                {
+                    gorilla.PlaceHead(safeHead, gorilla.Root.eulerAngles.y, lastHeadPos);
+                    Debug.LogWarning("GTM: the body left the world and was put back");
+                }
+                return;
+            }
+            if (Time.unscaledTime >= nextSafe && (gorilla.IsGrounded || gorilla.Velocity.sqrMagnitude < 0.25f))
+            {
+                nextSafe = Time.unscaledTime + 0.5f;
+                safeHead = head + Vector3.up * 0.1f;
+                haveSafe = true;
+            }
+        }
+
+        static float Inverse(float v)
+        {
+            return 1f / Mathf.Max(0.01f, Mathf.Abs(v));
+        }
+
+        void NeutraliseScale()
+        {
+            if (branch == null || root == null)
+            {
+                return;
+            }
+            Vector3 s = root.lossyScale;
+            Vector3 want = new Vector3(Inverse(s.x), Inverse(s.y), Inverse(s.z));
+            if ((branch.localScale - want).sqrMagnitude > 0.000001f)
+            {
+                branch.localScale = want;
             }
         }
 
@@ -403,39 +648,21 @@ namespace GTM
 
         void Place()
         {
-            RefreshHead();
-            Vector3 hp = lastHeadPos;
-            Quaternion hr = lastHeadRot;
-            Vector3 headWorld = anchor + rigRot * hp;
-            Quaternion headRotWorld = rigRot * hr;
+            Vector3 headWorld = gorilla.HeadWorld;
+            Quaternion headRotWorld = gorilla.HeadRotation;
             float yaw = Yaw(headRotWorld);
 
-            // the player object is a small body under the head, so Granny's triggers keep working
-            float below = loco.bodyDrop + loco.bodyRadius;
-            root.SetPositionAndRotation(new Vector3(headWorld.x, headWorld.y - below, headWorld.z), Quaternion.Euler(0f, yaw, 0f));
+            // the player object is a thin body under the head, so Granny's triggers keep working
+            root.SetPositionAndRotation(new Vector3(headWorld.x, headWorld.y - gorilla.restHeight, headWorld.z), Quaternion.Euler(0f, yaw, 0f));
             lastRootPos = root.position;
-            if (capsule != null)
-            {
-                float bodyHeight = below + 0.15f;
-                capsule.height = bodyHeight;
-                capsule.center = new Vector3(0f, bodyHeight * 0.5f, 0f);
-            }
 
-            // the camera's parent is the tracking space; the camera sits in it exactly where the head is
-            pivot.SetPositionAndRotation(anchor, rigRot);
-            cam.transform.localPosition = hp;
-            cam.transform.localRotation = hr;
+            // the camera goes exactly where the head is (set in world space, so nothing above it matters)
+            NeutraliseScale();
+            pivot.SetPositionAndRotation(headWorld, Quaternion.Euler(0f, yaw, 0f));
+            cam.transform.SetPositionAndRotation(headWorld, headRotWorld);
 
-            hands.Apply();
-            Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
-            if (hands.leftTracked)
-            {
-                hands.left.position = loco.ClampHand(headWorld + facing * new Vector3(-0.18f, -0.2f, 0f), hands.left.position);
-            }
-            if (hands.rightTracked)
-            {
-                hands.right.position = loco.ClampHand(headWorld + facing * new Vector3(0.18f, -0.2f, 0f), hands.right.position);
-            }
+            leftTarget.SetPositionAndRotation(gorilla.LeftHand, gorilla.LeftHandRotation);
+            rightTarget.SetPositionAndRotation(gorilla.RightHand, gorilla.RightHandRotation);
             if (avatar != null)
             {
                 avatar.Pose();

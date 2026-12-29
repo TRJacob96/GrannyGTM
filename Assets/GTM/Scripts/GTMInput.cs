@@ -15,7 +15,7 @@ namespace GTM
     public static class GTMInput
     {
         // shown on the start screen so it is obvious which build is running
-        public const string Version = "0.4";
+        public const string Version = "0.5";
 
         const int ButtonCount = 13;
         static readonly bool[] now = new bool[ButtonCount];
@@ -330,13 +330,14 @@ namespace GTM
             }
             switch (key)
             {
-                case KeyCode.E:          // use, open, pick up, start the car
-                    return Test(mode, Btn.RGrip) || Test(mode, Btn.A);
+                // Grip is "use": pick up, open, fix, start the car. The game decides what that means from what the
+                // hand is pointing at, so both of its use keys sit on the grips (and A).
+                case KeyCode.E:
+                case KeyCode.F:
+                    return Test(mode, Btn.RGrip) || Test(mode, Btn.LGrip) || Test(mode, Btn.A);
                 case KeyCode.R:          // hide, sleep, get in the car
                     return Test(mode, Btn.X) || Test(mode, Btn.Y);
-                case KeyCode.F:          // hold to work on something
-                    return Test(mode, Btn.LGrip) || Test(mode, Btn.LTrigger);
-                case KeyCode.Space:      // drop
+                case KeyCode.Space:      // drop what is in the hand
                     return Test(mode, Btn.B);
                 case KeyCode.W:          // car forward
                     return Test(mode, Btn.StickUp);
@@ -368,7 +369,7 @@ namespace GTM
 
         public static bool MouseDown(int button)
         {
-            return Input.GetMouseButtonDown(button) || (button == 0 && VRActive && Pressed(Btn.RTrigger));
+            return Input.GetMouseButtonDown(button) || (button == 0 && VRActive && (Pressed(Btn.RTrigger) || Pressed(Btn.LTrigger)));
         }
     }
 }

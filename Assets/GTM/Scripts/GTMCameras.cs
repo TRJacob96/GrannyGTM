@@ -35,6 +35,32 @@ namespace GTM
         float nextPoll;
         bool blackout;
 
+        // the camera that is on screen right now (the one drawn last), so hands and messages can follow it
+        bool primaryFound;
+        Camera primaryCam;
+        Vector3 primaryPos;
+        Quaternion primaryRot = Quaternion.identity;
+        Vector3 primaryRef;
+        Quaternion primaryLevel = Quaternion.identity;
+        float primaryDepth;
+
+        public bool HasPrimary
+        {
+            get { return primaryFound; }
+        }
+
+        public Camera PrimaryCamera
+        {
+            get { return primaryCam; }
+        }
+
+        // turns a pose measured in the headset's own space into a pose in the world, through the camera on screen
+        public void ToWorld(Vector3 trackedPos, Quaternion trackedRot, out Vector3 pos, out Quaternion rot)
+        {
+            pos = primaryPos + primaryRot * (primaryLevel * (trackedPos - primaryRef));
+            rot = primaryRot * (primaryLevel * trackedRot);
+        }
+
         public int Count
         {
             get { return shots.Count; }
@@ -76,7 +102,7 @@ namespace GTM
                 ignored.Add(id);
                 return;
             }
-            if (c.GetComponentsInParent<GTMCharacterStage>(true).Length > 0)
+            if (c.GetComponentsInParent<GTMCharacterStage>(true).Length > 0 || c.GetComponentsInParent<GTMRig>(true).Length > 0)
             {
                 ignored.Add(id);
                 return;
@@ -144,6 +170,9 @@ namespace GTM
         {
             int frame = Time.frameCount;
             float yaw = headRot.eulerAngles.y;
+            primaryFound = false;
+            primaryCam = null;
+            primaryDepth = float.MinValue;
             foreach (Shot s in shots.Values)
             {
                 Camera c = s.cam;
@@ -171,6 +200,17 @@ namespace GTM
                 Quaternion level = Quaternion.Euler(0f, -s.refYaw, 0f);
                 t.SetPositionAndRotation(s.pos + s.rot * (level * (head - s.refPos)), s.rot * (level * headRot));
                 s.moved = true;
+
+                if (c.stereoTargetEye != StereoTargetEyeMask.None && c.depth >= primaryDepth)
+                {
+                    primaryFound = true;
+                    primaryCam = c;
+                    primaryDepth = c.depth;
+                    primaryPos = s.pos;
+                    primaryRot = s.rot;
+                    primaryRef = s.refPos;
+                    primaryLevel = level;
+                }
             }
         }
 

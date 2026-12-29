@@ -39,6 +39,10 @@ namespace GTM
         const string GeneralKey = "com.unity.xr.management.loader_settings";
         const string OculusKey = "Unity.XR.Oculus.Settings";
         const BuildTargetGroup Group = BuildTargetGroup.Android;
+
+        // the Android package name of the app (a different name from the earlier builds, so the Quest installs it
+        // next to them instead of over them)
+        public const string PackageId = "com.JKDHorrorJacob.GrannyGTMVR";
         const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
         static GTMQuestBuild()
@@ -92,8 +96,10 @@ namespace GTM
         // Returns null when everything is ready, otherwise a sentence saying what is missing.
         public static string SetupAndCheck()
         {
-            PlayerSettings.SetApplicationIdentifier(Group, "com.granny.gtm");
+            PlayerSettings.SetApplicationIdentifier(Group, PackageId);
             PlayerSettings.productName = "Granny GTM";
+            PlayerSettings.companyName = "JKDHorrorJacob";
+            PlayerSettings.Android.bundleVersionCode = 5;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new GraphicsDeviceType[] { GraphicsDeviceType.OpenGLES3 });
