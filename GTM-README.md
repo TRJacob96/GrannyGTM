@@ -48,6 +48,31 @@ Changes made so that it works in Granny's house:
 - Nothing can divide by a zero frame time, and a controller that drops out of tracking
   for a moment does not fling you.
 
+## Grandpa and his shotgun
+
+The start screen has a row "Who chases you": **Granny**, **Grandpa** or **Both** (the default is Both).
+With Grandpa only, Granny is switched off and kept off.
+
+He turns up in the house about 25 seconds after you start, a good way from you, and walks around.
+When he sees you (he looks in the direction he faces, and notices you at any angle inside 7 m) he comes
+closer, stops about 9 m away and raises the shotgun. A red line points at you. It follows you at first,
+then turns bright and **locks about 0.4 s before the shot**, so a quick move after that makes him miss.
+He reloads for a few seconds and comes again. Hiding in a bed, a coffin or the car hides you from him too.
+
+The blast is a bright cluster that flies at 16 m/s, slow enough to see. If it reaches your head or body
+you are shot: red, black, and back to the start screen.
+
+**Parry:** hold something in your hand (the flashlight, a plank, a wrench, anything you can pick up) and
+**swing it into the blast** as it passes. The item has to be inside the blast (half a metre around it) and
+the hand has to be moving (at least 1.1 m/s, with 0.12 s of grace). Holding the item still does nothing.
+A parried blast breaks into sparks. It does not fly back and it cannot hurt him: Grandpa has no health
+and nothing in the game hurts him. Numbers to tune are at the top of `GTMShell.cs` (speed, parry radius,
+swing speed) and `GTMGrandpa.cs` (aim time, lock time, ranges).
+
+His model, textures and clips (idle, walk, search, shootGun) are in `Assets/GTM/Resources/GTM/Grandpa`.
+`Editor/GTMGrandpaImport.cs` sets them up (legacy animation, textures capped at 1024 / 512 px).
+The sounds are made in code.
+
 ## Start screen
 
 Opens first. Point with either controller and pull the trigger (or press A / X).

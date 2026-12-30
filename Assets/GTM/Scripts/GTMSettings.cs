@@ -8,9 +8,16 @@ namespace GTM
         public static readonly string[] BrightnessNames = { "Dark", "Bright", "Brighter", "Full" };
         public static readonly string[] SizeNames = { "Small", "Medium", "Large" };
 
+        // who hunts you in the house: Granny, Grandpa with his shotgun, or both
+        public const int OnlyGranny = 0;
+        public const int OnlyGrandpa = 1;
+        public const int BothChase = 2;
+        public static readonly string[] ChaserNames = { "Granny", "Grandpa", "Both" };
+
         // new keys: the brightness scale changed, and everybody should start on the brightest setting
         const string BrightnessKey = "GTM.Light";
         const string SizeKey = "GTM.Body";
+        const string ChaserKey = "GTM.Chasers";
 
         public static int Brightness
         {
@@ -22,6 +29,12 @@ namespace GTM
         {
             get { return Mathf.Clamp(PlayerPrefs.GetInt(SizeKey, SizeNames.Length - 1), 0, SizeNames.Length - 1); }
             set { PlayerPrefs.SetInt(SizeKey, value); PlayerPrefs.Save(); }
+        }
+
+        public static int Chasers
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(ChaserKey, BothChase), 0, ChaserNames.Length - 1); }
+            set { PlayerPrefs.SetInt(ChaserKey, value); PlayerPrefs.Save(); }
         }
 
         public struct Body

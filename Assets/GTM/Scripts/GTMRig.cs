@@ -52,6 +52,27 @@ namespace GTM
         float nextSearch;
         readonly HashSet<string> reported = new HashSet<string>();
 
+        public static GTMRig Current { get; private set; }
+
+        // true once the player has woken up and the game is running (not during the wake up or a cutscene)
+        public bool Playing { get { return attached && !intro && gorilla != null && gorilla.Ready && root != null && root.gameObject.activeInHierarchy; } }
+        public Vector3 HeadPosition { get { return gorilla.HeadWorld; } }
+        public Transform PlayerRoot { get { return root; } }
+
+        // the camera that shows the headset's view
+        public static Transform EyeCamera
+        {
+            get
+            {
+                if (Current == null || Current.others.PrimaryCamera == null)
+                {
+                    return null;
+                }
+                return Current.others.PrimaryCamera.transform;
+            }
+        }
+        public GTMInteract Interact { get { return interact; } }
+
         public static GTMRig Create()
         {
             GameObject go = new GameObject("GTM Rig");
@@ -60,6 +81,7 @@ namespace GTM
 
         void OnEnable()
         {
+            Current = this;
             Application.onBeforeRender += BeforeRender;
         }
 
@@ -70,6 +92,10 @@ namespace GTM
 
         void OnDestroy()
         {
+            if (Current == this)
+            {
+                Current = null;
+            }
             if (changedTime)
             {
                 Time.timeScale = 1f;

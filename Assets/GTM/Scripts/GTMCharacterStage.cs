@@ -75,6 +75,7 @@ namespace GTM
         readonly List<Camera> hiddenCameras = new List<Camera>();
         readonly List<GTMStageButton> glows = new List<GTMStageButton>();
         readonly List<GTMStageButton> sizes = new List<GTMStageButton>();
+        readonly List<GTMStageButton> chasers = new List<GTMStageButton>();
         TextMesh status;
         TextMesh problem;
         TextMesh loading;
@@ -137,6 +138,7 @@ namespace GTM
             BuildColorBar();
             BuildBrightness();
             BuildSize();
+            BuildChasers();
             BuildPlayButton();
             BuildStatus();
             BuildLaser();
@@ -374,12 +376,17 @@ namespace GTM
 
         void BuildBrightness()
         {
-            BuildRow("Brightness", GTMSettings.BrightnessNames, GTMSettings.Brightness, 1.06f, 0.94f, 0.68f, 0.64f, glows, PickBrightness);
+            BuildRow("Brightness", GTMSettings.BrightnessNames, GTMSettings.Brightness, 1.12f, 1.03f, 0.68f, 0.64f, glows, PickBrightness);
         }
 
         void BuildSize()
         {
-            BuildRow("Body size", GTMSettings.SizeNames, GTMSettings.Size, 0.77f, 0.65f, 0.82f, 0.76f, sizes, PickSize);
+            BuildRow("Body size", GTMSettings.SizeNames, GTMSettings.Size, 0.90f, 0.81f, 0.82f, 0.76f, sizes, PickSize);
+        }
+
+        void BuildChasers()
+        {
+            BuildRow("Who chases you", GTMSettings.ChaserNames, GTMSettings.Chasers, 0.68f, 0.59f, 0.82f, 0.76f, chasers, PickChasers);
         }
 
         // a title with a row of choices under it
@@ -414,15 +421,15 @@ namespace GTM
 
         void BuildStatus()
         {
-            status = Label(GTMInput.Describe(), new Vector3(0f, 0.15f, 2.2f), Quaternion.identity, 0.0042f, new Color(0.62f, 0.7f, 0.85f), 2200);
-            problem = Label(GTMDiagnostics.Summary(), new Vector3(0f, 0.08f, 2.2f), Quaternion.identity, 0.0036f, new Color(1f, 0.72f, 0.5f), 2200);
+            status = Label(GTMInput.Describe(), new Vector3(0f, 0.07f, 2.2f), Quaternion.identity, 0.0042f, new Color(0.62f, 0.7f, 0.85f), 2200);
+            problem = Label(GTMDiagnostics.Summary(), new Vector3(0f, 0f, 2.2f), Quaternion.identity, 0.0036f, new Color(1f, 0.72f, 0.5f), 2200);
             loading = Label("Loading...", new Vector3(0f, 1.7f, 2.0f), Quaternion.identity, 0.02f, Color.white, 2300);
             loading.gameObject.SetActive(false);
         }
 
         void BuildPlayButton()
         {
-            Vector3 pos = new Vector3(0f, 0.36f, 2.2f);
+            Vector3 pos = new Vector3(0f, 0.3f, 2.2f);
             Texture2D tex = GTMUI.RoundedRect(512, 128, 62, new Color(0.45f, 0.92f, 0.5f, 1f), new Color(0.2f, 0.65f, 0.35f, 1f), new Color(1f, 1f, 1f, 0.5f), 3);
             GameObject btn = GameObject.CreatePrimitive(PrimitiveType.Quad);
             btn.name = "Play";
@@ -485,6 +492,15 @@ namespace GTM
             for (int i = 0; i < glows.Count; i++)
             {
                 glows[i].selected = i == index;
+            }
+        }
+
+        void PickChasers(int index)
+        {
+            GTMSettings.Chasers = index;
+            for (int i = 0; i < chasers.Count; i++)
+            {
+                chasers[i].selected = i == index;
             }
         }
 
