@@ -37,7 +37,6 @@ namespace GTM
                     GTMCharacterStage.CloseIfOpen();
                     GTMDiagnostics.GameStarted(scene.name);
                     GTMRig.Create();
-                    GTMChasers.Create(scene.name);
                 }
                 else
                 {

@@ -77,30 +77,6 @@ namespace GTM
             dotView.enabled = false;
         }
 
-        // Where the carried item is and how fast the hand carrying it is moving (metres per second), for hitting
-        // things out of the air with it. False while nothing is carried.
-        public bool ItemInHand(out Vector3 position, out float speed, out bool rightHand)
-        {
-            position = Vector3.zero;
-            speed = 0f;
-            rightHand = holdRight;
-            if (!held || holder == null)
-            {
-                return false;
-            }
-            for (int i = 0; i < holder.childCount; i++)
-            {
-                Transform c = holder.GetChild(i);
-                if (c != dropPoint && c.gameObject.activeSelf)
-                {
-                    position = c.position;
-                    speed = (holdRight ? velocityR : velocityL).magnitude;
-                    return true;
-                }
-            }
-            return false;
-        }
-
         // no laser (while the game has the screen to itself, or the start screen is up)
         public void Hide()
         {
