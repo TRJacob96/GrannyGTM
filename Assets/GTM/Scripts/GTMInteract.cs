@@ -22,9 +22,6 @@ namespace GTM
         public Ray AimRay { get { return new Ray(aim.position, aim.forward); } }
 
         Transform aim;
-        LineRenderer laser;
-        Transform dot;
-        Renderer dotView;
         Transform holder;
         Transform dropPoint;
         Transform playerRoot;
@@ -37,6 +34,8 @@ namespace GTM
         float hitDistance = LaserRange;
         int dropWatch;
         float nextFind;
+        bool assist;
+        Vector3 assistPoint;
 
         readonly RaycastHit[] buffer = new RaycastHit[24];
         readonly Vector3[] trailR = new Vector3[8];
@@ -54,47 +53,24 @@ namespace GTM
             go.transform.SetParent(parent, false);
             aim = go.transform;
 
-            GameObject line = new GameObject("GTM Laser");
-            line.transform.SetParent(parent, false);
-            laser = line.AddComponent<LineRenderer>();
-            laser.positionCount = 2;
-            laser.startWidth = 0.004f;
-            laser.endWidth = 0.002f;
-            laser.useWorldSpace = true;
-            laser.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            laser.receiveShadows = false;
-            laser.sharedMaterial = GTMUI.Flat(null, new Color(0.75f, 0.92f, 1f, 0.45f), 3000);
-            laser.enabled = false;
-
-            GameObject d = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            d.name = "GTM Dot";
-            Object.Destroy(d.GetComponent<Collider>());
-            d.transform.SetParent(parent, false);
-            dot = d.transform;
-            dotView = d.GetComponent<Renderer>();
-            dotView.sharedMaterial = GTMUI.Flat(GTMUI.Circle(32, Color.white, Color.white, 0), new Color(0.85f, 0.95f, 1f, 0.9f), 3001);
-            dotView.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            dotView.enabled = false;
         }
 
-        // no laser (while the game has the screen to itself, or the start screen is up)
+        // There is no laser and no dot on the hands: the hand is simply a hand. The ray below is invisible; it is
+        // only what the game's own "look at it and press grip" scripts use.
         public void Hide()
         {
-            if (laser != null)
-            {
-                laser.enabled = false;
-            }
-            if (dotView != null)
-            {
-                dotView.enabled = false;
-            }
+        }
+
+        // While a trap holds you the ray is pointed at it for you, so taking it off needs only a grip
+        public void SetAssist(bool on, Vector3 point)
+        {
+            assist = on;
+            assistPoint = point;
         }
 
         public void Destroy()
         {
             if (aim != null) Object.Destroy(aim.gameObject);
-            if (laser != null) Object.Destroy(laser.gameObject);
-            if (dot != null) Object.Destroy(dot.gameObject);
         }
 
         // All of Granny's "look at it and press a key" scripts are given the hand's aim object instead of the camera.
@@ -179,9 +155,16 @@ namespace GTM
             {
                 aim.SetPositionAndRotation(head.position, head.rotation);
             }
+            if (assist)
+            {
+                Vector3 toward = assistPoint - aim.position;
+                if (toward.sqrMagnitude > 0.0001f)
+                {
+                    aim.rotation = Quaternion.LookRotation(toward.normalized, Vector3.up);
+                }
+            }
 
             FindHit();
-            ShowLaser(visible && have, head);
             CarryItem(haveLeft, leftPos, leftRot, haveRight, rightPos, rightRot);
         }
 
@@ -254,14 +237,16 @@ namespace GTM
             {
                 return;
             }
+            // speeds are in house units a second; the house is GTMWorld.Scale units to the metre
+            float S = GTMWorld.Scale;
             Vector3 v = (holdRight ? velocityR : velocityL) * 0.55f;
-            if (v.sqrMagnitude < 0.04f)
+            if (v.sqrMagnitude < 0.04f * S)
             {
                 return;
             }
-            if (v.sqrMagnitude > 64f)
+            if (v.sqrMagnitude > 64f * S * S)
             {
-                v = v.normalized * 8f;
+                v = v.normalized * 8f * S;
             }
             Vector3 at = dropPoint.position;
             HandObjectFalls[] all = Resources.FindObjectsOfTypeAll<HandObjectFalls>();
@@ -310,7 +295,7 @@ namespace GTM
                 }
             }
             holder.rotation = q;
-            holder.position = p + q * PalmOffset - q * anchor;
+            holder.position = p + q * (PalmOffset * GTMWorld.Scale) - q * anchor;
         }
 
         // ---------------------------------------------------------------- the pointer
@@ -347,30 +332,6 @@ namespace GTM
             else
             {
                 hitPoint = ray.origin + ray.direction * LaserRange;
-            }
-        }
-
-        void ShowLaser(bool show, Transform head)
-        {
-            laser.enabled = show;
-            dotView.enabled = show && hasHit;
-            if (!show)
-            {
-                return;
-            }
-            Vector3 origin = aim.position + aim.forward * 0.04f;
-            laser.SetPosition(0, origin);
-            laser.SetPosition(1, hitPoint);
-            if (hasHit)
-            {
-                Vector3 toHead = head.position - hitPoint;
-                if (toHead.sqrMagnitude > 0.0001f)
-                {
-                    dot.rotation = Quaternion.LookRotation(-toHead.normalized, Vector3.up);
-                }
-                dot.position = hitPoint + toHead.normalized * 0.01f;
-                float size = Mathf.Clamp(hitDistance * 0.012f, 0.02f, 0.08f);
-                dot.localScale = new Vector3(size, size, 1f);
             }
         }
     }

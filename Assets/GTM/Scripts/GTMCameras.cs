@@ -57,7 +57,7 @@ namespace GTM
         // turns a pose measured in the headset's own space into a pose in the world, through the camera on screen
         public void ToWorld(Vector3 trackedPos, Quaternion trackedRot, out Vector3 pos, out Quaternion rot)
         {
-            pos = primaryPos + primaryRot * (primaryLevel * (trackedPos - primaryRef));
+            pos = primaryPos + primaryRot * (primaryLevel * ((trackedPos - primaryRef) * GTMWorld.Scale));
             rot = primaryRot * (primaryLevel * trackedRot);
         }
 
@@ -198,7 +198,7 @@ namespace GTM
                 s.lastFrame = frame;
 
                 Quaternion level = Quaternion.Euler(0f, -s.refYaw, 0f);
-                t.SetPositionAndRotation(s.pos + s.rot * (level * (head - s.refPos)), s.rot * (level * headRot));
+                t.SetPositionAndRotation(s.pos + s.rot * (level * ((head - s.refPos) * GTMWorld.Scale)), s.rot * (level * headRot));
                 s.moved = true;
 
                 if (c.stereoTargetEye != StereoTargetEyeMask.None && c.depth >= primaryDepth)

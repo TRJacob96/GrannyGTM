@@ -11,6 +11,7 @@ namespace GTM
         static void Init()
         {
             GTMDiagnostics.Init();
+            GTMPerformance.Apply();
             SceneManager.sceneLoaded += OnLoaded;
             OnLoaded(SceneManager.GetActiveScene(), LoadSceneMode.Single);
 

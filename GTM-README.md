@@ -1,20 +1,20 @@
 # Granny GTM
 
-Granny in VR on Quest, with Gorilla Tag movement: you move by pushing off the floor and
-walls with your hands. The thumbsticks do not move or turn you. You look by turning your
-head.
+Granny in VR on Quest, with Gorilla Tag movement: you move by pushing off the floor with
+your hands. The thumbsticks do not move or turn you. You look by turning your head. You
+are the Gorilla Tag gorilla.
 
 Built with Unity 2020.3 (the Unity cloud build upgrades the 2018.2 project). Quest only.
-Android package name: `com.JKDHorrorJacob.GrannyGTMVR`. It is a different name from the
-earlier builds (`com.granny.gtm`), so it installs next to them: uninstall the old one.
+Android package name: `com.JKDHorrorJacob.GrannyGTMVR`. Uninstall older builds with other
+names, this one installs over its own earlier builds.
 
 ## Controls
 
 | | |
 |---|---|
-| Move | Touch the floor, a wall or a table with a hand and push or pull. Let go and you keep the speed, so pushes launch you. |
+| Move | Touch the floor or the top of a table with a hand and push or pull. Let go and you keep the speed, so pushes launch you. |
 | Look | Turn your head. |
-| Grab, open, use, start the car | **Grip** (either hand, or A). Point the controller at it: the laser shows what you are pointing at. |
+| Grab, open, use, start the car | **Grip** (either hand, or A). Point the controller at it. There is no laser or dot on the hands any more: the game's own ring shows on what you can use. |
 | Hold to work on something (traps, fuel, the well) | Hold grip |
 | Drop what is in your hand | B |
 | Shoot the shotgun or crossbow | Trigger |
@@ -35,49 +35,94 @@ of it. A hand that touches a surface sticks to it, and while it stays planted yo
 moves the opposite way. The speed you had while pushing is kept when the hand lets go, so
 you launch and fall back under gravity, and a hand that lands on the floor stops the fall.
 
-Changes made so that it works in Granny's house:
-
-- Your virtual hands reach further than your real hands (about 1.6 times as far from the
-  head), so a hand hanging at your side reaches the floor. Your body stays the size you
-  picked, and the arms of the character you picked stretch to follow.
+- **Your hands are your hands.** The virtual hands are exactly where the controllers are,
+  no stretched arms. The gorilla's arms reach from its shoulders to them.
+- **Your size.** The house is about 2.2 game units to the metre (Granny is 4.3 units tall,
+  the old player was 4.27). The whole player is scaled by that (`GTMWorld.Scale`), so what
+  you see and touch is the size of a person in a normal house, and you stand a little
+  lower than Granny (your eyes are about 3.0 units up, her head is at 3.97).
+- **The floor you stand on is 30 cm above the real floor** (`GTMWorld.FloorLift`). A small
+  bend or lean puts a hand on it. Crouch as much as you like: the body follows.
+- **Walls are slippery.** A surface that leans more than about 57 degrees from flat
+  (walls, ceilings, the sides of furniture, doors) stops a hand and lets it slide along,
+  but nothing grips and nothing pushes you, so you cannot climb away from Granny. Floors,
+  stairs and the tops of things grip as before.
 - Trigger volumes (the house is full of them) and Granny's own player object are never
   surfaces. Only solid things are.
 - Your body is a capsule under your head that follows you sideways, so you cannot walk or
   lean through a wall, but it stands on a floor that stays put, so you can crouch and
-  stand up as you like.
+  stand up as you like. Gravity is stronger by the same factor as the scale, so falling
+  feels like it does for a person.
 - Nothing can divide by a zero frame time, and a controller that drops out of tracking
   for a moment does not fling you.
 
 ## Start screen
 
-Opens first. Point with either controller and pull the trigger (or press A / X).
+Opens first. Point with either controller and pull the trigger (or press A / X). Text is
+white with a black outline, in Fredoka One.
 
-- Pick one of the three characters and a fur colour.
-- Brightness: Dark is the original look. Bright, Brighter and Full light the whole house
-  (the default is Full).
-- Body size: Small, Medium or Large. Large is the default and is a little smaller than
-  Granny (about 1.4 m to the middle of the head, she is 1.75 m).
+- **How hard is Granny**: Practice (she is not in the house), Easy, Normal, Hard, Extreme
+  (fog, a harder Granny and the extra lock). The choice is written to the game's own saved
+  settings (`DiffData`, `fogOnExtreme`) before the house loads, so the game reads it the
+  way it would have read its own menu.
+- **Extra lock**: one more lock on the way out (`twoLocksOnOff`). Extreme always has it,
+  so the switch is locked on there.
+- **Fur colour**: six colours for the gorilla. It is the Gorilla Tag gorilla only, there
+  are no other models to pick.
+- The house is always at full brightness, there is nothing to choose.
 - PLAY loads the game in the background and shows how far it is.
 
 The lines under it show the build version, whether the headset and both controllers were
 found, and the last problem the game logged (see "If it crashes").
+
+## When Granny gets you
+
+When she catches you your view is pulled round to her and held on her: you cannot look
+away for the first half second, after that only a little, and the world turns you back.
+She swings the bat (the game's own "Hit" animation, which it plays itself only on the last
+chance; here it is played every time) and the game's own blood, sound, fade to black and
+wake up follow. Falling and the spider are not Granny and are left as the game has them.
+Your hands stay where your hands are, and the head stays live.
+
+## The day
+
+The game shows "Day N" as a picture on its screen. Those pictures are switched off and
+`GTMDayScreen` shows DAY 1 to 5 (and the extra day) in front of your eyes instead, fading
+in and out the way the game fades its own picture: at the start of the game and after every
+night you lose.
+
+## Bear traps
+
+When a trap closes on you your head is held inside a small circle around it (35 cm) and
+nothing launches you, but you can look around and use your hands. Hold grip for two
+seconds to take it off (the game's own rule). While you are caught the hand you last used
+is pointed at the trap for you. If the trap's own trigger does not fire because of the
+shape of the player's body, it is told when you stand over it.
 
 ## Light
 
 Granny is pitch black on purpose: no ambient light, dark textures, and a few lamps. In a
 headset that is simply unplayable, so `GTMLight` lights the house itself: a strong
 ambient light (it has to be well above 1 because the textures are dark), a soft light from
-above, a lamp that follows your head, and a neutral reflection so shiny things are not
-black. The forest and the ending get the same. The 60 odd realtime shadows are switched
-off (they cost a great deal on a headset and are not needed with this much light).
+above, and a neutral reflection so shiny things are not black. The forest and the ending
+get the same. The 60 odd realtime shadows are switched off.
 
 ## Messages and buttons
 
 Granny draws its text, hints, black screens and buttons on top of the screen, which a
 headset does not have. `GTMHud` turns each of them into a panel in the world in front of
 you (drawn by its own camera, so walls cannot hide it). Black screens and blood fill the
-view, the crosshair rings sit where your laser lands, and the laser can press the game's
-own buttons with the trigger.
+view, the ring that shows what you can use sits on it, and the trigger presses the game's
+own buttons. The always-on dot in the middle of the screen is switched off.
+
+## Speed
+
+The headset draws everything twice, so: no shadows, one pixel light for each object, 4x
+hardware anti-aliasing (`ProjectSettings/QualitySettings.asset`, the level Android uses),
+no HDR buffers, any full-screen image effect on a camera is switched off, fixed foveated
+rendering (the edges drawn coarser, less on the start screen so the text is sharp), the
+gorilla is nine draw calls (one pass, no fur shells), the text is asked from the font at
+the size it is read at, and nothing in the per-frame code allocates.
 
 ## What changed in the original game
 
@@ -86,9 +131,13 @@ own buttons with the trigger.
   becomes a thin body under the head so Granny's triggers, doors and hiding spots still
   work. It is also made for the forest and the ending.
 - `GTMGorilla.cs` is the movement. `GTMInput.cs` reads the headset and controllers.
+  `GTMWorld.cs` holds the scale and the floor lift.
+- `GTMDeath.cs`: the catch (view held on Granny), the day screen, the bear trap hold.
 - `GTMInteract.cs`: every script of the game that looks where the player looks (pick up,
   doors, flashlight, shotgun, crossbow, traps, well, fuel) is pointed at the hand
   instead, and carried things are shown in the hand.
+- `GTMCharacterStage.cs` is the start screen, `GTMLabel.cs` the outlined text,
+  `GTMSettings.cs` the difficulty and lock, `GTMPerformance.cs` the speed settings.
 - `GTMLight.cs`, `GTMHud.cs`, `GTMCameras.cs` (every other camera: waking up, hiding, the
   car, the endings; they stay where the game puts them and your head turning is added on
   top).
@@ -108,7 +157,6 @@ before every Android build and stops the build with a clear message if it could 
 instead of producing a flat 2D app.
 
 - Look for lines starting with `GTM:` in the build log.
-- The first build after this change re-imports every texture and takes longer.
 - On the headset the app runs as a normal Quest app (Unknown Sources in the library).
 
 ## If it crashes
@@ -119,16 +167,21 @@ memory by itself when the system says memory is short.
 
 ## Known gaps
 
-- None of this has been run on a headset by the person who wrote it. The numbers that
-  decide how it feels are in `GTMSettings.cs` (body sizes, launch strength) and at the top
-  of `GTMGorilla.cs` (the package's own values).
+- None of this has been run on a headset by the person who wrote it, or in Unity at all:
+  it has been compiled against the Unity API, not played. The numbers that decide how it
+  feels are in `GTMWorld.cs` (scale, floor lift), `GTMSettings.cs` (body size, launch
+  strength) and at the top of `GTMGorilla.cs` (the package's own values, the wall angle).
+- Assumptions that need a look on the headset: that a headset takes the eye distance from
+  the scale above the camera (it is used to make the player the size of the house); that
+  Granny's "Hit" animation plays on her when it is asked for; that the bear trap's own
+  trigger fires for the player's body.
 - Granny's own touch-screen buttons (the old on-screen pause button and the like) are
   not usable in VR. The pause menu is not reachable.
-- The Gilla body texture inside the supplied GLB is cut off (the PNG stops about 80% down).
-  The missing part was filled in from the rest of the image.
-- Not built yet: the settings room (only Granny, only Grandpa, both, extra locks, modes)
-  and the computer for codes and multiplayer.
-- `tools/convert.py` is the converter that made the character files from the GLBs.
+- The cameras the game uses for hiding places and the endings keep the game's own scale,
+  so the world looks a little bigger there.
+- Not built yet: the settings room (only Granny, only Grandpa, both, more modes) and the
+  computer for codes and multiplayer.
+- `tools-gtm/convert.py` is the converter that made the character files from the GLBs.
 
 ## Credits and licence
 
@@ -160,3 +213,8 @@ SOFTWARE.
 ```
 
 The game is Granny, decompiled by Bas Heemskerk (https://github.com/BasHeemskerk/Granny-Decompiled).
+
+The text in the menus is set in Fredoka One by Milena Brandao, used under the SIL Open Font
+Licence 1.1 (the font file and the licence are in `Assets/GTM/Resources/GTM/Fonts/`).
+
+The gorilla is the Gorilla Tag model supplied with the project.

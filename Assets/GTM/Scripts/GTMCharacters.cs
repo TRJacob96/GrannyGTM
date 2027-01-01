@@ -33,7 +33,8 @@ namespace GTM
     // list of playable characters, the saved choice and the loading of their meshes
     public static class GTMCharacters
     {
-        public static readonly string[] Ids = { "GorillaTag", "AnimalCompany", "Gilla" };
+        // the Gorilla Tag gorilla is the only character
+        public static readonly string[] Ids = { "GorillaTag" };
 
         public static readonly Color[] Palette =
         {
@@ -45,14 +46,12 @@ namespace GTM
             new Color(0.75f, 0.75f, 0.75f)
         };
 
-        const string CharacterKey = "GTM.Character";
         const string ColorKey = "GTM.Color";
         const string Root = "GTM/Characters/";
 
         public static string SelectedId
         {
-            get { return PlayerPrefs.GetString(CharacterKey, Ids[0]); }
-            set { PlayerPrefs.SetString(CharacterKey, value); PlayerPrefs.Save(); }
+            get { return Ids[0]; }
         }
 
         public static int SelectedColor
@@ -137,7 +136,7 @@ namespace GTM
         {
             if (furShader == null)
             {
-                furShader = Shader.Find("GTM/Fur Character");
+                furShader = Shader.Find("GTM/Gorilla");
                 if (furShader == null)
                 {
                     furShader = Shader.Find("Sprites/Default");

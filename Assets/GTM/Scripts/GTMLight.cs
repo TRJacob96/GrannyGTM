@@ -9,6 +9,7 @@ namespace GTM
     // Most of the house uses the Standard shader, which multiplies the surface colour by the light that reaches it,
     // and the textures are dark. So the lift has to be a lot more than "1": the ambient light is pushed well past it.
     // Shadows from the 60 odd lamps are switched off too: they cost a great deal on a headset and add nothing here.
+    // There is no lamp on the head any more: the ambient light is already as bright as the game can take.
     public static class GTMLight
     {
         struct Level
@@ -34,7 +35,8 @@ namespace GTM
         {
             // no realtime shadows at all: it is the biggest single cost in this house on a headset
             QualitySettings.shadows = ShadowQuality.Disable;
-            QualitySettings.pixelLightCount = 3;
+            // one pixel light per object: the house has sixty lamps, and every extra one is another pass over everything near it
+            QualitySettings.pixelLightCount = 1;
             QualitySettings.softParticles = false;
             QualitySettings.billboardsFaceCameraPosition = false;
 
@@ -72,27 +74,6 @@ namespace GTM
             light.type = LightType.Directional;
             light.color = new Color(1f, 0.97f, 0.9f);
             light.intensity = l.fill;
-            light.shadows = LightShadows.None;
-            light.renderMode = LightRenderMode.ForcePixel;
-        }
-
-        // a lamp that goes where the head goes, for dark corners
-        public static void AttachLamp(Transform head)
-        {
-            int level = Mathf.Clamp(GTMSettings.Brightness, 0, levels.Length - 1);
-            if (head == null || level == 0)
-            {
-                return;
-            }
-            Level l = levels[level];
-            GameObject go = new GameObject("GTM Lamp");
-            go.transform.SetParent(head, false);
-            go.transform.localPosition = new Vector3(0f, 0.1f, 0.15f);
-            Light light = go.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.range = l.lampRange;
-            light.intensity = l.lamp;
-            light.color = new Color(1f, 0.94f, 0.82f);
             light.shadows = LightShadows.None;
             light.renderMode = LightRenderMode.ForcePixel;
         }

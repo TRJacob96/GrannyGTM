@@ -11,6 +11,8 @@ namespace GTM
     // camera, the hands are two spheres that can touch the house, and GTMGorilla (the Gorilla Tag locomotion) moves
     // you when a hand pushes on something. Granny's player object stays as a thin body under the head, so her
     // triggers, doors and hiding spots keep working; her pick up / use / shoot scripts point where the hand points.
+    // The player is scaled up to the size of the house (GTMWorld). When Granny catches you the view is taken over
+    // (GTMDeath), a bear trap holds you (GTMTraps), and the day is shown on its own screen (GTMDayScreen).
     [DefaultExecutionOrder(-200)]
     public class GTMRig : MonoBehaviour
     {
@@ -30,6 +32,11 @@ namespace GTM
         GTMGorilla gorilla;
         GTMInteract interact;
         GTMHud hud;
+        readonly GTMDeath death = new GTMDeath();
+        readonly GTMTraps traps = new GTMTraps();
+        GTMDayScreen dayScreen;
+        float nextDays;
+        bool deathFrozen;
         Transform leftTarget;
         Transform rightTarget;
         readonly GTMCameras others = new GTMCameras();
@@ -120,7 +127,9 @@ namespace GTM
                 return;
             }
             others.Poll(false);
+            GTMPerformance.TrimCameras();
             RefreshHead();
+            WatchDays();
 
             if (!attached)
             {
@@ -156,6 +165,9 @@ namespace GTM
                 else
                 {
                     gorilla.SetFrozen(true);
+                    death.Forget();
+                    traps.Forget(gorilla);
+                    deathFrozen = false;
                 }
             }
             if (!active)
@@ -182,10 +194,29 @@ namespace GTM
             bool haveLeft = GTMInput.HandPose(false, out lp, out lr);
             bool haveRight = GTMInput.HandPose(true, out rp, out rr);
             gorilla.SetTracking(lastHeadPos, lastHeadRot, haveLeft, lp, lr, haveRight, rp, rr);
-            gorilla.Tick(Time.deltaTime);
-            SafetyNet();
+            if (death.Step(gorilla, lastHeadPos, lastHeadRot, true))
+            {
+                // caught: the view belongs to Granny, nothing moves you
+                deathFrozen = true;
+                traps.Forget(gorilla);
+            }
+            else
+            {
+                if (deathFrozen)
+                {
+                    // the game let go of the player without putting them to bed: carry on from here
+                    deathFrozen = false;
+                    gorilla.SetFrozen(false);
+                }
+                gorilla.Tick(Time.deltaTime);
+                SafetyNet();
+                traps.Step(gorilla, capsule);
+            }
             Place();
 
+            Vector3 trapPoint;
+            bool onTrap = traps.StuckPoint(out trapPoint);
+            interact.SetAssist(onTrap, trapPoint);
             interact.Tick(haveLeft, gorilla.LeftHand, gorilla.LeftHandRotation, haveRight, gorilla.RightHand, gorilla.RightHandRotation, cam.transform, true);
             HudClick();
         }
@@ -286,10 +317,12 @@ namespace GTM
             if (GTMCharacterStage.IsOpen)
             {
                 hud.Place(Vector3.zero, Quaternion.identity, false, Vector3.zero, false);
+                PlaceDay(Vector3.zero, Quaternion.identity, false);
             }
             else if (play)
             {
                 hud.Place(gorilla.HeadWorld, gorilla.HeadRotation, interact.HasHit, interact.HitPoint, true);
+                PlaceDay(gorilla.HeadWorld, gorilla.HeadRotation, true);
             }
             else if (others.HasPrimary)
             {
@@ -297,10 +330,46 @@ namespace GTM
                 Quaternion r;
                 others.ToWorld(lastHeadPos, lastHeadRot, out p, out r);
                 hud.Place(p, r, interact.HasHit, interact.HitPoint, true);
+                PlaceDay(p, r, true);
             }
             else
             {
                 hud.Place(Vector3.zero, Quaternion.identity, false, Vector3.zero, false);
+                PlaceDay(Vector3.zero, Quaternion.identity, false);
+            }
+        }
+
+        void PlaceDay(Vector3 head, Quaternion rot, bool visible)
+        {
+            if (dayScreen == null)
+            {
+                return;
+            }
+            dayScreen.gameObject.SetActive(visible);
+            if (visible)
+            {
+                dayScreen.transform.SetPositionAndRotation(head, rot);
+                dayScreen.transform.localScale = Vector3.one * GTMWorld.Scale;
+            }
+        }
+
+        // The game shows the day (1 to 5) as a picture. Those pictures are switched off and the day screen follows
+        // their fade instead.
+        void WatchDays()
+        {
+            if (dayScreen == null || dayScreen.Watching || Time.unscaledTime < nextDays)
+            {
+                return;
+            }
+            nextDays = Time.unscaledTime + 0.5f;
+            startNewDay[] all = Resources.FindObjectsOfTypeAll<startNewDay>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].gameObject.scene.IsValid() && all[i].gameObject.scene.isLoaded)
+                {
+                    dayScreen.Watch(all[i]);
+                    return;
+                }
             }
         }
 
@@ -309,6 +378,7 @@ namespace GTM
         void Begin()
         {
             GTMLight.ApplyScene();
+            GTMPerformance.Foveation(3);
 
             gorilla = new GTMGorilla();
             gorilla.Create(transform);
@@ -317,6 +387,7 @@ namespace GTM
             interact.Create(transform);
             hud = new GTMHud();
             hud.Create(transform, null);
+            dayScreen = GTMDayScreen.Create(transform);
 
             TryAttach();
             others.Poll(true);
@@ -414,8 +485,9 @@ namespace GTM
                 CharacterController eyes = cam.GetComponent<CharacterController>();
                 if (eyes != null)
                 {
-                    float across = Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z));
-                    float up = Mathf.Abs(s.y);
+                    // after this the branch is scaled to the house instead, so divide that out too
+                    float across = Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)) / GTMWorld.Scale;
+                    float up = Mathf.Abs(s.y) / GTMWorld.Scale;
                     eyes.radius *= across;
                     eyes.height *= up;
                     eyes.center = new Vector3(eyes.center.x * across, eyes.center.y * up, eyes.center.z * across);
@@ -435,14 +507,14 @@ namespace GTM
             }
             capsule = root.GetComponent<CharacterController>();
             cam.stereoTargetEye = StereoTargetEyeMask.Both;
-            cam.nearClipPlane = Mathf.Min(cam.nearClipPlane, 0.05f);
+            cam.nearClipPlane = Mathf.Min(cam.nearClipPlane, 0.08f);
             GTMInput.DriveExternally(cam);
 
             leftTarget = new GameObject("Left Hand Target").transform;
             rightTarget = new GameObject("Right Hand Target").transform;
             leftTarget.SetParent(transform, false);
             rightTarget.SetParent(transform, false);
-            avatar = GTMAvatar.Create(GTMCharacters.SelectedId, 1f);
+            avatar = GTMAvatar.Create(GTMCharacters.SelectedId, GTMWorld.Scale);
             if (avatar != null)
             {
                 avatar.transform.SetParent(transform, false);
@@ -454,7 +526,6 @@ namespace GTM
             }
             toast = GTMToast.Create(cam.transform);
             fade = GTMFade.Create(cam.transform);
-            GTMLight.AttachLamp(cam.transform);
             interact.Retarget(root);
 
             attached = true;
@@ -462,30 +533,26 @@ namespace GTM
             Debug.Log("GTM: took over the player '" + root.name + "' with camera '" + cam.name + "' (" + GTMInput.Describe() + "), " + others.Count + " other cameras handled");
         }
 
-        // sizes the body from the choice on the start screen and from how tall the player really is
+        // Sizes the body. The hands are the real hands, so nothing here depends on how tall you are: the virtual
+        // floor is a little above the real one and the whole player is scaled up to the house.
         void ApplyBody()
         {
             GTMSettings.Body b = GTMSettings.CurrentBody;
-            // standing with the arms hanging, the hands are about half a body height under the head; the virtual
-            // arms are made long enough that a small reach down touches the floor
-            float stand = Mathf.Clamp(lastHeadPos.y, 1.2f, 2.0f);
-            float arms = Mathf.Clamp(b.rest / (0.55f * stand), 1.35f, 2.3f);
-            gorilla.Configure(b.rest, b.head, b.radius, arms, b.jumpCap, b.jumpMul);
-
-            if (avatar != null && avatar.Info != null)
+            gorilla.Configure(b.head, b.radius, b.jumpCap, b.jumpMul);
+            if (avatar != null)
             {
-                float drop = Mathf.Max(0.3f, -Mathf.Min(avatar.Info.wristL.y, avatar.Info.wristR.y));
-                avatar.size = Mathf.Clamp(b.rest / drop, 0.9f, 1.5f);
+                avatar.size = GTMWorld.Scale;
             }
             if (capsule != null)
             {
-                // Granny's player object is scaled up; the numbers below are in its own units
+                // Granny's player object is scaled up; the numbers below are in its own units. It is the box her
+                // triggers (doors, traps, hiding places) see: as tall as a standing player, from the floor up.
                 Vector3 s = root.lossyScale;
                 float sy = Mathf.Max(0.01f, Mathf.Abs(s.y));
                 float sxz = Mathf.Max(0.01f, Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)));
-                float worldHeight = b.rest + 0.15f;
+                float worldHeight = 1.45f * GTMWorld.Scale;
                 capsule.height = worldHeight / sy;
-                capsule.radius = Mathf.Min(0.22f / sxz, capsule.height * 0.45f);
+                capsule.radius = Mathf.Min(b.radius * GTMWorld.Scale / sxz, capsule.height * 0.45f);
                 capsule.center = new Vector3(0f, capsule.height * 0.5f, 0f);
                 capsule.stepOffset = Mathf.Min(capsule.stepOffset, 0.1f);
             }
@@ -501,7 +568,8 @@ namespace GTM
             RefreshHead();
             ApplyBody();
             bool first = !introduced;
-            float rest = gorilla.restHeight + 0.03f;
+            // how high the head is above the virtual floor, in the house, when the player stands as they do now
+            float rest = gorilla.worldScale * (lastHeadPos.y - Mathf.Min(gorilla.floorLift, lastHeadPos.y - GTMWorld.MinHead)) + 0.03f;
             if (first)
             {
                 introduced = true;
@@ -518,7 +586,7 @@ namespace GTM
 
                 if (GTMInput.HandTracked(false) || GTMInput.HandTracked(true))
                 {
-                    toast.Show("Push off walls and the floor with your hands to move\nGrip: grab, open, use    Trigger: shoot    B: drop    X / Y: hide\n" + GTMInput.Describe(), 12f);
+                    toast.Show("Push off the floor with your hands to move (walls are slippery)\nGrip: grab, open, use    Trigger: shoot    B: drop    X / Y: hide\n" + GTMInput.Describe(), 12f);
                 }
                 else
                 {
@@ -546,7 +614,7 @@ namespace GTM
         bool FindGround(Vector3 from, out float groundY)
         {
             groundY = 0f;
-            RaycastHit[] hits = Physics.RaycastAll(from + Vector3.up * 0.3f, Vector3.down, 8f, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(from + Vector3.up * 0.3f, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             bool found = false;
             for (int i = 0; i < hits.Length; i++)
@@ -616,7 +684,9 @@ namespace GTM
                 return;
             }
             Vector3 s = root.lossyScale;
-            Vector3 want = new Vector3(Inverse(s.x), Inverse(s.y), Inverse(s.z));
+            // the camera carries the scale of the house: a headset reads the scale above the camera as the scale of
+            // the world, eye distance included
+            Vector3 want = new Vector3(Inverse(s.x), Inverse(s.y), Inverse(s.z)) * GTMWorld.Scale;
             if ((branch.localScale - want).sqrMagnitude > 0.000001f)
             {
                 branch.localScale = want;
@@ -626,7 +696,7 @@ namespace GTM
         // ------------------------------------------------------------ putting everything where the tracking says
 
         // the way the head faces on the ground plane, steady even when looking straight up or down
-        static float Yaw(Quaternion q)
+        public static float Yaw(Quaternion q)
         {
             Vector3 f = q * Vector3.forward;
             Vector3 flat = new Vector3(f.x, 0f, f.z);
@@ -653,7 +723,7 @@ namespace GTM
             float yaw = Yaw(headRotWorld);
 
             // the player object is a thin body under the head, so Granny's triggers keep working
-            root.SetPositionAndRotation(new Vector3(headWorld.x, headWorld.y - gorilla.restHeight, headWorld.z), Quaternion.Euler(0f, yaw, 0f));
+            root.SetPositionAndRotation(new Vector3(headWorld.x, gorilla.FloorWorldY, headWorld.z), Quaternion.Euler(0f, yaw, 0f));
             lastRootPos = root.position;
 
             // the camera goes exactly where the head is (set in world space, so nothing above it matters)

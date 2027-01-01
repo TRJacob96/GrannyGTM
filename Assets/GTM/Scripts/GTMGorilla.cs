@@ -16,8 +16,11 @@ namespace GTM
     //  - hand and head queries ignore trigger volumes (the house is full of them) and the player's own colliders
     //  - the body capsule follows the head sideways (so a wall can not be walked or leaned through) but stands on a
     //    floor that is fixed in the room, so crouching, bending and standing up move the head one to one
-    //  - the virtual hands can be further from the head than the real ones (arm scale), so a body that is
-    //    nearly Granny's size can still reach the floor
+    //  - the hands are exactly where the real hands are; the whole rig is scaled up to the size of the house
+    //    (GTMWorld.Scale), and the virtual floor is a little above the real one, so a small bend reaches it
+    //  - walls and ceilings are slippery: a hand is stopped by them (it never goes through) but nothing grips,
+    //    so you cannot climb a wall to get away from Granny. Only floors, and things you can stand on, grip.
+    //  - a "hold" (a bear trap) keeps the head inside a small circle and takes away the launch
     //  - guards against NaN, a zero time step and controllers that blink in and out of tracking
     //
     // Nothing here reads a thumbstick.
@@ -38,11 +41,12 @@ namespace GTM
         public bool disableMovement;
 
         // ---------------------------------------------------------------- the body
-        public float restHeight = 1.3f;       // the head sits this far above the ground when the body stands on the floor
-        public float headRadius = 0.17f;
-        public float bodyRadius = 0.2f;
-        public float armScale = 1.7f;         // how much further than the real hand the virtual hand reaches
-        public float floorLocal;              // the virtual floor, in the rig's own space: the capsule stands on it
+        public float worldScale = GTMWorld.Scale;   // house units in a real metre
+        public float floorLift = GTMWorld.FloorLift;
+        public float headRadius = 0.16f;      // real metres, like everything the headset sees
+        public float bodyRadius = 0.18f;
+        public float floorLocal;              // the virtual floor, in the headset's space (metres): the capsule stands on it
+        public float slipperyBelow = 0.55f;   // a surface whose normal points up less than this is a wall: no grip
         public int layer = 3;                 // an unused layer: Granny's eyes and rays do not look for it
 
         public bool wasLeftHandTouching;
@@ -57,6 +61,15 @@ namespace GTM
         SphereCollider headCollider;
         CapsuleCollider bodyCollider;
         Transform proxy;
+
+        // slippery surfaces: set by the last cast
+        bool lastCastSlippery;
+        Vector3 lastCastNormal = Vector3.up;
+
+        // being held (caught in a trap)
+        bool holding;
+        Vector3 holdCenter;
+        float holdRadius;
 
         Vector3 lastLeftHandPosition, lastRightHandPosition, lastHeadPosition, lastPosition;
         Vector3[] velocityHistory;
@@ -80,12 +93,18 @@ namespace GTM
         public Transform Head { get { return headT; } }
         public Vector3 HeadWorld { get { return headT.position; } }
         public Quaternion HeadRotation { get { return headT.rotation; } }
-        public Vector3 LeftHand { get { return leftFollower.position; } }
-        public Vector3 RightHand { get { return rightFollower.position; } }
+        // where the hands are drawn: where the real ones are, or stopped at the surface they are pushing on
+        public Vector3 LeftHand { get { return frozen ? CurrentLeftHandPosition() : leftFollower.position; } }
+        public Vector3 RightHand { get { return frozen ? CurrentRightHandPosition() : rightFollower.position; } }
         public Quaternion LeftHandRotation { get { return leftHandT.rotation; } }
         public Quaternion RightHandRotation { get { return rightHandT.rotation; } }
         public Vector3 Velocity { get { return body != null && !body.isKinematic ? body.velocity : Vector3.zero; } }
         public bool IsGrounded { get { return wasLeftHandTouching || wasRightHandTouching; } }
+        public bool Holding { get { return holding; } }
+        // the floor under the head, in the world
+        public float FloorWorldY { get { return rootT.position.y + floorLocal * worldScale; } }
+        // how far the head is above that floor, in the world
+        public float HeadHeightWorld { get { return headT.position.y - FloorWorldY; } }
 
         public bool IsHandTouching(bool forLeftHand)
         {
@@ -100,6 +119,7 @@ namespace GTM
             go.layer = layer;
             rootT = go.transform;
             rootT.SetParent(parent, false);
+            rootT.localScale = Vector3.one * worldScale;
 
             // the same body as the package's "Gorilla Rig" prefab
             body = go.AddComponent<Rigidbody>();
@@ -111,8 +131,12 @@ namespace GTM
             body.constraints = RigidbodyConstraints.FreezeRotation;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             body.sleepThreshold = 0f;                // never falls asleep standing still
-            body.maxDepenetrationVelocity = 4f;      // if it ever starts inside something, ease out of it
+            body.maxDepenetrationVelocity = 4f * worldScale;      // if it ever starts inside something, ease out of it
             body.isKinematic = true;
+            // the house is bigger than the world the physics engine thinks in: gravity is stronger by the same factor
+            GTMExtraGravity extra = go.AddComponent<GTMExtraGravity>();
+            extra.body = body;
+            extra.extra = worldScale - 1f;
 
             headT = Child(rootT, "Head");
             headCollider = headT.gameObject.AddComponent<SphereCollider>();
@@ -122,7 +146,7 @@ namespace GTM
             bodyCollider = bodyT.gameObject.AddComponent<CapsuleCollider>();
             bodyCollider.direction = 1;
             bodyCollider.radius = bodyRadius;
-            bodyCollider.height = CapsuleHeight();
+            bodyCollider.height = BodyHeight();
             bodyCollider.center = Vector3.zero;
 
             leftHandT = Child(rootT, "Left Hand");
@@ -141,28 +165,35 @@ namespace GTM
             return go.transform;
         }
 
-        // Applies a body size. The body capsule reaches from the head down to the ground when standing.
-        public void Configure(float rest, float head, float bodyRad, float arms, float jumpCap, float jumpMul)
+        // Applies a body size (real metres).
+        public void Configure(float head, float bodyRad, float jumpCap, float jumpMul)
         {
-            restHeight = rest;
             headRadius = head;
             bodyRadius = bodyRad;
-            armScale = arms;
             maxJumpSpeed = jumpCap;
             jumpMultiplier = jumpMul;
-            maxArmLength = Mathf.Max(1.5f, rest * 1.2f + 0.1f);
             if (headCollider != null)
             {
                 headCollider.radius = headRadius;
                 bodyCollider.radius = bodyRadius;
-                bodyCollider.height = CapsuleHeight();
+                bodyCollider.height = BodyHeight();
             }
         }
 
-        // from the floor up to just under the head
-        float CapsuleHeight()
+        // The body capsule reaches from the floor up to just under the head, so crouching lowers it (and lets you
+        // go under things) and standing up raises it. Real metres.
+        float BodyHeight()
         {
-            return Mathf.Max(restHeight - 0.25f, bodyRadius * 2f + 0.05f);
+            float h = headT != null ? headT.localPosition.y - floorLocal - 0.22f : 0f;
+            return Mathf.Clamp(h, bodyRadius * 2f + 0.02f, 1.7f);
+        }
+
+        // Hold the head inside a circle (a bear trap). The hands stay free, the launch is taken away.
+        public void SetHold(bool on, Vector3 center, float radiusMetres)
+        {
+            holding = on;
+            holdCenter = center;
+            holdRadius = Mathf.Max(0.1f, radiusMetres);
         }
 
         public void Destroy()
@@ -238,10 +269,11 @@ namespace GTM
             bool wasKinematic = body.isKinematic;
             body.isKinematic = true;
             rootT.rotation = Quaternion.Euler(0f, yaw, 0f);
-            rootT.position = headWorld - rootT.rotation * trackedHead;
+            rootT.position = headWorld - rootT.rotation * (trackedHead * worldScale);
             headT.localPosition = trackedHead;
-            // the head is "restHeight" above the floor right now, so that is where the floor is in the rig's space
-            floorLocal = trackedHead.y - restHeight;
+            // the virtual floor is a little above the real one, and never closer to the head than a crouch
+            floorLocal = Mathf.Min(floorLift, trackedHead.y - GTMWorld.MinHead);
+            holding = false;
             ready = true;
             body.isKinematic = wasKinematic;
             ResetMotion();
@@ -310,7 +342,7 @@ namespace GTM
             bool resetRight = false;
             if (haveLeft)
             {
-                Vector3 v = headPos + (leftPos - headPos) * armScale;
+                Vector3 v = leftPos;
                 resetLeft = !hadLeft || (v - prevLeftLocal).sqrMagnitude > 2.25f;
                 prevLeftLocal = v;
                 leftHandT.localPosition = v;
@@ -318,7 +350,7 @@ namespace GTM
             }
             if (haveRight)
             {
-                Vector3 v = headPos + (rightPos - headPos) * armScale;
+                Vector3 v = rightPos;
                 resetRight = !hadRight || (v - prevRightLocal).sqrMagnitude > 2.25f;
                 prevRightLocal = v;
                 rightHandT.localPosition = v;
@@ -362,8 +394,13 @@ namespace GTM
         void SyncBody()
         {
             Vector3 head = headT.position;
-            float bottom = rootT.position.y + floorLocal;
-            bodyT.SetPositionAndRotation(new Vector3(head.x, bottom + bodyCollider.height * 0.5f, head.z), Quaternion.identity);
+            float h = BodyHeight();
+            if (Mathf.Abs(bodyCollider.height - h) > 0.004f)
+            {
+                bodyCollider.height = h;
+            }
+            float bottom = rootT.position.y + floorLocal * worldScale;
+            bodyT.SetPositionAndRotation(new Vector3(head.x, bottom + h * worldScale * 0.5f, head.z), Quaternion.identity);
         }
 
         // ---------------------------------------------------------------- hands
@@ -381,14 +418,15 @@ namespace GTM
         Vector3 Reach(Transform hand, Vector3 offset)
         {
             Vector3 head = headT.position;
-            Vector3 p = hand.position + hand.rotation * offset;
+            Vector3 p = hand.position + hand.rotation * (offset * worldScale);
             Vector3 d = p - head;
             float m = d.magnitude;
-            if (m < maxArmLength)
+            float longest = maxArmLength * worldScale;
+            if (m < longest)
             {
                 return p;
             }
-            return head + d / m * maxArmLength;
+            return head + d / m * longest;
         }
 
         // ---------------------------------------------------------------- one frame (the package's Update)
@@ -417,13 +455,19 @@ namespace GTM
             Vector3 firstIterationRightHand = Vector3.zero;
             RaycastHit hitInfo;
 
+            // everything the package measures in metres is measured in house units here
+            float S = worldScale;
+            float handR = minimumRaycastDistance * S;
+            float headR = headRadius * S;
+
             SyncBody();
 
             //left hand
 
-            Vector3 distanceTraveled = CurrentLeftHandPosition() - lastLeftHandPosition + Vector3.down * 2f * 9.8f * dt * dt;
+            Vector3 distanceTraveled = CurrentLeftHandPosition() - lastLeftHandPosition + Vector3.down * 2f * 9.8f * dt * dt * S;
 
-            if (IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
+            // a wall stops the hand but does not grip: the cast is made first, so the flag it sets is read right after
+            if (IterativeCollisionSphereCast(lastLeftHandPosition, handR, distanceTraveled, defaultPrecision, out finalPosition, true) && !lastCastSlippery)
             {
                 //this lets you stick to the position you touch, as long as you keep touching the surface this will be the zero point for that hand
                 if (wasLeftHandTouching)
@@ -441,9 +485,9 @@ namespace GTM
 
             //right hand
 
-            distanceTraveled = CurrentRightHandPosition() - lastRightHandPosition + Vector3.down * 2f * 9.8f * dt * dt;
+            distanceTraveled = CurrentRightHandPosition() - lastRightHandPosition + Vector3.down * 2f * 9.8f * dt * dt * S;
 
-            if (IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
+            if (IterativeCollisionSphereCast(lastRightHandPosition, handR, distanceTraveled, defaultPrecision, out finalPosition, true) && !lastCastSlippery)
             {
                 if (wasRightHandTouching)
                 {
@@ -473,12 +517,12 @@ namespace GTM
 
             //check valid head movement
 
-            if (IterativeCollisionSphereCast(lastHeadPosition, headCollider.radius, headT.position + rigidBodyMovement - lastHeadPosition, defaultPrecision, out finalPosition, false))
+            if (IterativeCollisionSphereCast(lastHeadPosition, headR, headT.position + rigidBodyMovement - lastHeadPosition, defaultPrecision, out finalPosition, false))
             {
                 rigidBodyMovement = finalPosition - lastHeadPosition;
                 //last check to make sure the head won't phase through geometry
                 Vector3 headTravel = headT.position - lastHeadPosition + rigidBodyMovement;
-                if (RaycastGL(lastHeadPosition, headTravel, headTravel.magnitude + headCollider.radius * defaultPrecision * 0.999f, out hitInfo))
+                if (RaycastGL(lastHeadPosition, headTravel, headTravel.magnitude + headR * defaultPrecision * 0.999f, out hitInfo))
                 {
                     rigidBodyMovement = lastHeadPosition - headT.position;
                 }
@@ -488,9 +532,26 @@ namespace GTM
             {
                 rigidBodyMovement = Vector3.zero;
             }
-            else if (rigidBodyMovement.sqrMagnitude > MaxStep * MaxStep)
+            else if (rigidBodyMovement.sqrMagnitude > MaxStep * S * MaxStep * S)
             {
-                rigidBodyMovement = rigidBodyMovement.normalized * MaxStep;
+                rigidBodyMovement = rigidBodyMovement.normalized * MaxStep * S;
+            }
+            if (holding)
+            {
+                // caught: the head can wriggle a little, but it cannot leave the trap, and there is no launch.
+                // A head that is already outside the circle is drawn in, not thrown in.
+                body.velocity = Vector3.zero;
+                Vector3 off = headT.position + rigidBodyMovement - holdCenter;
+                off.y = 0f;
+                float far = off.magnitude;
+                float limit = holdRadius * S;
+                if (far > limit && far > 0.0001f)
+                {
+                    Vector3 outward = off / far;
+                    float asked = Mathf.Max(0f, Vector3.Dot(rigidBodyMovement, outward));
+                    float cut = Mathf.Min(far - limit, asked + 2.5f * S * dt);
+                    rigidBodyMovement -= outward * cut;
+                }
             }
             if (rigidBodyMovement != Vector3.zero)
             {
@@ -503,10 +564,17 @@ namespace GTM
 
             distanceTraveled = CurrentLeftHandPosition() - lastLeftHandPosition;
 
-            if (IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
+            if (IterativeCollisionSphereCast(lastLeftHandPosition, handR, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
             {
-                lastLeftHandPosition = finalPosition;
-                leftHandColliding = true;
+                if (lastCastSlippery)
+                {
+                    lastLeftHandPosition = SlideAlongWall(lastLeftHandPosition, CurrentLeftHandPosition(), finalPosition, handR);
+                }
+                else
+                {
+                    lastLeftHandPosition = finalPosition;
+                    leftHandColliding = true;
+                }
             }
             else
             {
@@ -517,10 +585,17 @@ namespace GTM
 
             distanceTraveled = CurrentRightHandPosition() - lastRightHandPosition;
 
-            if (IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
+            if (IterativeCollisionSphereCast(lastRightHandPosition, handR, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
             {
-                lastRightHandPosition = finalPosition;
-                rightHandColliding = true;
+                if (lastCastSlippery)
+                {
+                    lastRightHandPosition = SlideAlongWall(lastRightHandPosition, CurrentRightHandPosition(), finalPosition, handR);
+                }
+                else
+                {
+                    lastRightHandPosition = finalPosition;
+                    rightHandColliding = true;
+                }
             }
             else
             {
@@ -529,13 +604,13 @@ namespace GTM
 
             StoreVelocities(dt);
 
-            if ((rightHandColliding || leftHandColliding) && !disableMovement)
+            if ((rightHandColliding || leftHandColliding) && !disableMovement && !holding)
             {
-                if (denormalizedVelocityAverage.magnitude > velocityLimit)
+                if (denormalizedVelocityAverage.magnitude > velocityLimit * S)
                 {
-                    if (denormalizedVelocityAverage.magnitude * jumpMultiplier > maxJumpSpeed)
+                    if (denormalizedVelocityAverage.magnitude * jumpMultiplier > maxJumpSpeed * S)
                     {
-                        body.velocity = denormalizedVelocityAverage.normalized * maxJumpSpeed;
+                        body.velocity = denormalizedVelocityAverage.normalized * maxJumpSpeed * S;
                     }
                     else
                     {
@@ -546,7 +621,7 @@ namespace GTM
 
             //check to see if left hand is stuck and we should unstick it
 
-            if (leftHandColliding && (CurrentLeftHandPosition() - lastLeftHandPosition).magnitude > unStickDistance && !SphereCastGL(headT.position, minimumRaycastDistance * defaultPrecision, CurrentLeftHandPosition() - headT.position, (CurrentLeftHandPosition() - headT.position).magnitude - minimumRaycastDistance, out hitInfo))
+            if (leftHandColliding && (CurrentLeftHandPosition() - lastLeftHandPosition).magnitude > unStickDistance * S && !SphereCastGL(headT.position, handR * defaultPrecision, CurrentLeftHandPosition() - headT.position, (CurrentLeftHandPosition() - headT.position).magnitude - handR, out hitInfo))
             {
                 lastLeftHandPosition = CurrentLeftHandPosition();
                 leftHandColliding = false;
@@ -554,7 +629,7 @@ namespace GTM
 
             //check to see if right hand is stuck and we should unstick it
 
-            if (rightHandColliding && (CurrentRightHandPosition() - lastRightHandPosition).magnitude > unStickDistance && !SphereCastGL(headT.position, minimumRaycastDistance * defaultPrecision, CurrentRightHandPosition() - headT.position, (CurrentRightHandPosition() - headT.position).magnitude - minimumRaycastDistance, out hitInfo))
+            if (rightHandColliding && (CurrentRightHandPosition() - lastRightHandPosition).magnitude > unStickDistance * S && !SphereCastGL(headT.position, handR * defaultPrecision, CurrentRightHandPosition() - headT.position, (CurrentRightHandPosition() - headT.position).magnitude - handR, out hitInfo))
             {
                 lastRightHandPosition = CurrentRightHandPosition();
                 rightHandColliding = false;
@@ -591,6 +666,10 @@ namespace GTM
             //first spherecast from the starting position to the final position
             if (CollisionsSphereCast(startPosition, sphereRadius * precision, movementVector, precision, out endPosition, out hitInfo))
             {
+                // what kind of surface the hand met first: a steep one (a wall, a ceiling) is slippery
+                lastCastNormal = hitInfo.normal;
+                lastCastSlippery = hitInfo.normal.y < slipperyBelow;
+
                 //if we hit a surface, do a bit of a slide. this makes it so if you grab with two hands you don't stick 100%, and if you're pushing along a surface while braced with your head, your hand will slide a bit
 
                 //take the surface normal that we hit, then along that plane, do a spherecast to a position a small distance away to account for moving perpendicular to that surface
@@ -618,11 +697,14 @@ namespace GTM
             //as kind of a sanity check, try a smaller spherecast. this accounts for times when the original spherecast was already touching a surface so it didn't trigger correctly
             else if (CollisionsSphereCast(startPosition, sphereRadius * precision * 0.66f, movementVector.normalized * (movementVector.magnitude + sphereRadius * precision * 0.34f), precision * 0.66f, out endPosition, out hitInfo))
             {
+                lastCastNormal = hitInfo.normal;
+                lastCastSlippery = hitInfo.normal.y < slipperyBelow;
                 endPosition = startPosition;
                 return true;
             }
             else
             {
+                lastCastSlippery = false;
                 endPosition = Vector3.zero;
                 return false;
             }
@@ -667,6 +749,23 @@ namespace GTM
                 finalPosition = Vector3.zero;
                 return false;
             }
+        }
+
+        // A hand that pushes into a wall is stopped by it but slides along it: the place it wants to be, with
+        // whatever of it is inside the wall taken out.
+        Vector3 SlideAlongWall(Vector3 from, Vector3 want, Vector3 resting, float radius)
+        {
+            Vector3 n = lastCastNormal;
+            float into = Vector3.Dot(want - resting, n);
+            Vector3 slid = into < 0f ? want - n * into : want;
+            Vector3 move = slid - from;
+            RaycastHit h;
+            Vector3 end;
+            if (move.sqrMagnitude > 0.000001f && CollisionsSphereCast(from, radius, move, defaultPrecision, out end, out h))
+            {
+                return end;
+            }
+            return slid;
         }
 
         public void Turn(float degrees)
@@ -769,6 +868,25 @@ namespace GTM
         {
             return !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
                      float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
+        }
+    }
+}
+
+namespace GTM
+{
+    // The house is bigger than the world the physics engine thinks in (GTMWorld.Scale units to the metre), so the
+    // body falls the way a body of that size would: gravity is stronger by the same factor.
+    public class GTMExtraGravity : MonoBehaviour
+    {
+        public Rigidbody body;
+        public float extra;
+
+        void FixedUpdate()
+        {
+            if (body != null && !body.isKinematic && extra > 0f)
+            {
+                body.AddForce(Physics.gravity * extra, ForceMode.Acceleration);
+            }
         }
     }
 }

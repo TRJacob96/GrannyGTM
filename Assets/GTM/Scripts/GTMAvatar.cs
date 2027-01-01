@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace GTM
 {
-    // Rigid head and body with stretchy arms. The arms are stretched from the
-    // shoulder to wherever the hand is, so the reach can be as long as you like.
+    // Rigid head and body with stretchy arms. The hands are exactly where the controllers are; the arms are
+    // stretched from the shoulder to the hand, so they always meet. "size" is how many house units one metre of
+    // the model is (see GTMWorld).
     public class GTMAvatar : MonoBehaviour
     {
         public Transform headTarget;
@@ -158,7 +159,7 @@ namespace GTM
 
         void PoseArm(Transform arm, Transform hand, Transform target, Vector3 shoulderLocal, float restLength)
         {
-            Vector3 wrist = target.TransformPoint(wristOffset);
+            Vector3 wrist = target.TransformPoint(wristOffset * size);
             hand.SetPositionAndRotation(wrist, target.rotation);
             hand.localScale = Vector3.one * size;
 

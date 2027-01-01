@@ -11,7 +11,8 @@ namespace GTM
     //  - messages and prompts: a panel straight ahead that follows your head lazily
     //  - blood, black screens and fades: stuck to the head and big enough to fill the view
     //  - the crosshair and its rings: sit where the hand's laser lands, since that is what you are looking at now
-    // The laser can press the game's own buttons (continue, skip, the pause menu).
+    // The hand can press the game's own buttons (continue, skip, the pause menu). All the distances and widths below
+    // are real metres; the panels and their camera are scaled to the house (GTMWorld) so they look the same size.
     public class GTMHud
     {
         const int HudLayer = 5;
@@ -44,14 +45,19 @@ namespace GTM
 
         public void Create(Transform parent, Transform player)
         {
+            // the camera sits under a parent that carries the scale of the house: a headset takes the eye distance
+            // from what is above the camera, and the panels must be seen the way the rest of the world is
+            GameObject holder = new GameObject("GTM HUD Scale");
+            holder.transform.SetParent(parent, false);
+            holder.transform.localScale = Vector3.one * GTMWorld.Scale;
             GameObject go = new GameObject("GTM HUD Camera");
-            go.transform.SetParent(parent, false);
+            go.transform.SetParent(holder.transform, false);
             cam = go.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.Depth;
             cam.cullingMask = 1 << HudLayer;
             cam.depth = 50f;
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 20f;
+            cam.farClipPlane = 60f;
             cam.allowHDR = false;
             cam.allowMSAA = false;
             cam.stereoTargetEye = StereoTargetEyeMask.Both;
@@ -63,7 +69,7 @@ namespace GTM
         {
             if (cam != null)
             {
-                Object.Destroy(cam.gameObject);
+                Object.Destroy(cam.transform.parent != null ? cam.transform.parent.gameObject : cam.gameObject);
             }
         }
 
@@ -116,6 +122,17 @@ namespace GTM
             p.rect = rt;
             p.kind = KindOf(c);
             p.width = size.x;
+            if (p.kind == Kind.Crosshair)
+            {
+                Transform dot = c.transform.Find("Mittenprick");
+                if (dot != null)
+                {
+                    foreach (Graphic g in dot.GetComponentsInChildren<Graphic>(true))
+                    {
+                        g.enabled = false;
+                    }
+                }
+            }
 
             c.renderMode = RenderMode.WorldSpace;
             c.worldCamera = cam;
@@ -194,6 +211,7 @@ namespace GTM
                 content = HasContent();
             }
             cam.enabled = visible && content;
+            float S = GTMWorld.Scale;
             cam.transform.SetPositionAndRotation(headWorld, headRot);
             if (!cam.enabled)
             {
@@ -215,7 +233,7 @@ namespace GTM
                 anchorYaw += (Mathf.Abs(delta) - 8f) * Mathf.Sign(delta) * Mathf.Clamp01(Time.unscaledDeltaTime * 5f);
             }
             Quaternion yawRot = Quaternion.Euler(0f, anchorYaw, 0f);
-            Vector3 want = headWorld + yawRot * new Vector3(0f, -0.08f, PanelDistance);
+            Vector3 want = headWorld + yawRot * new Vector3(0f, -0.08f * S, PanelDistance * S);
             anchorPos = Vector3.Lerp(anchorPos == Vector3.zero ? want : anchorPos, want, Mathf.Clamp01(Time.unscaledDeltaTime * 8f));
 
             for (int i = 0; i < panels.Count; i++)
@@ -229,22 +247,22 @@ namespace GTM
                 switch (p.kind)
                 {
                     case Kind.FullView:
-                        t.SetPositionAndRotation(headWorld + headRot * new Vector3(0f, 0f, 0.5f - 0.002f * i), headRot);
-                        SetWorldScale(t, FullWidth / p.width);
+                        t.SetPositionAndRotation(headWorld + headRot * new Vector3(0f, 0f, (0.5f - 0.002f * i) * S), headRot);
+                        SetWorldScale(t, FullWidth * S / p.width);
                         break;
                     case Kind.Crosshair:
                     {
-                        Vector3 at = hasHit ? hitPoint : headWorld + fwd * 2.5f;
+                        Vector3 at = hasHit ? hitPoint : headWorld + fwd * 2.5f * S;
                         Vector3 look = at - headWorld;
-                        float dist = Mathf.Max(0.6f, look.magnitude);
+                        float dist = Mathf.Max(0.6f * S, look.magnitude);
                         t.SetPositionAndRotation(at, Quaternion.LookRotation(look.sqrMagnitude > 0.0001f ? look : fwd, Vector3.up));
                         SetWorldScale(t, 0.35f * dist / p.width);
                         break;
                     }
                     default:
                         // panels that overlap are pulled apart a little so they do not flicker against each other
-                        t.SetPositionAndRotation(anchorPos + yawRot * new Vector3(0f, 0f, -0.004f * i), yawRot);
-                        SetWorldScale(t, PanelWidth / p.width);
+                        t.SetPositionAndRotation(anchorPos + yawRot * new Vector3(0f, 0f, -0.004f * i * S), yawRot);
+                        SetWorldScale(t, PanelWidth * S / p.width);
                         break;
                 }
             }
@@ -283,7 +301,7 @@ namespace GTM
             }
             Selectable[] all = Object.FindObjectsOfType<Selectable>();
             Selectable best = null;
-            float bestDistance = 8f;
+            float bestDistance = 8f * GTMWorld.Scale;
             for (int i = 0; i < all.Length; i++)
             {
                 Selectable s = all[i];

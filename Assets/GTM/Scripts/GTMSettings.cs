@@ -5,45 +5,72 @@ namespace GTM
     // Options chosen on the start screen.
     public static class GTMSettings
     {
-        public static readonly string[] BrightnessNames = { "Dark", "Bright", "Brighter", "Full" };
-        public static readonly string[] SizeNames = { "Small", "Medium", "Large" };
-
-        // new keys: the brightness scale changed, and everybody should start on the brightest setting
-        const string BrightnessKey = "GTM.Light";
-        const string SizeKey = "GTM.Body";
-
+        // The house is always as bright as it goes; there is nothing to choose.
         public static int Brightness
         {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt(BrightnessKey, BrightnessNames.Length - 1), 0, BrightnessNames.Length - 1); }
-            set { PlayerPrefs.SetInt(BrightnessKey, value); PlayerPrefs.Save(); }
+            get { return 3; }
         }
 
-        public static int Size
+        public static readonly string[] DifficultyNames = { "Practice", "Easy", "Normal", "Hard", "Extreme" };
+        public static readonly string[] DifficultyNotes =
         {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt(SizeKey, SizeNames.Length - 1), 0, SizeNames.Length - 1); }
-            set { PlayerPrefs.SetInt(SizeKey, value); PlayerPrefs.Save(); }
+            "Granny is not in the house.",
+            "A gentler Granny.",
+            "The game as it was made.",
+            "A harder Granny.",
+            "Fog, a harder Granny and the extra lock."
+        };
+
+        // The number the original game keeps for each of those, in the same order (0 normal, 1 easy, 2 hard,
+        // 3 extreme, 4 practice).
+        static readonly int[] gameValue = { 4, 1, 0, 2, 3 };
+
+        const int Extreme = 4;
+        const string DifficultyKey = "GTM.Difficulty";
+        const string LockKey = "GTM.ExtraLock";
+
+        // index into DifficultyNames
+        public static int Difficulty
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(DifficultyKey, 2), 0, DifficultyNames.Length - 1); }
+            set { PlayerPrefs.SetInt(DifficultyKey, Mathf.Clamp(value, 0, DifficultyNames.Length - 1)); PlayerPrefs.Save(); }
         }
 
+        // Extreme always has the extra lock
+        public static bool LockForced
+        {
+            get { return Difficulty == Extreme; }
+        }
+
+        public static bool ExtraLock
+        {
+            get { return LockForced || PlayerPrefs.GetInt(LockKey, 0) == 1; }
+            set { PlayerPrefs.SetInt(LockKey, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
+        // Hands the choices to the game the way its own start menu would have: it reads these three saved numbers
+        // when the house loads.
+        public static void ApplyToGame()
+        {
+            int d = Difficulty;
+            PlayerPrefs.SetInt("DiffData", gameValue[d]);
+            PlayerPrefs.SetInt("fogOnExtreme", d == Extreme ? 1 : 0);
+            PlayerPrefs.SetInt("twoLocksOnOff", ExtraLock ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        // the body, in real metres (the rig scales it up to the house, see GTMWorld)
         public struct Body
         {
-            public float rest;        // head height above the ground when standing up straight
             public float head;        // head collider radius
             public float radius;      // body collider radius
-            public float jumpCap;     // fastest launch
+            public float jumpCap;     // fastest launch, metres a second
             public float jumpMul;     // how much of the hand's speed a push turns into
         }
 
-        // Granny is about 1.75 m tall. "Large" is a little smaller than her; the others are for smaller players.
-        static readonly Body[] bodies =
-        {
-            new Body { rest = 1.00f, head = 0.15f, radius = 0.17f, jumpCap = 6.5f, jumpMul = 1.1f },
-            new Body { rest = 1.20f, head = 0.16f, radius = 0.19f, jumpCap = 6.8f, jumpMul = 1.0f },
-            new Body { rest = 1.40f, head = 0.17f, radius = 0.20f, jumpCap = 7.0f, jumpMul = 0.95f },
-        };
-
         public static Body CurrentBody
         {
-            get { return bodies[Size]; }
+            get { return new Body { head = 0.16f, radius = 0.18f, jumpCap = 6.5f, jumpMul = 1.05f }; }
         }
     }
 }
