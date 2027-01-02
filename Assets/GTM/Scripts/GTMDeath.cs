@@ -38,6 +38,12 @@ namespace GTM
             locked = false;
         }
 
+        // the game was paused: that time does not count towards the catch being stuck
+        public void Postpone(float seconds)
+        {
+            start += seconds;
+        }
+
         void Find()
         {
             if (granny != null || Time.unscaledTime < nextFind)
@@ -347,7 +353,7 @@ namespace GTM
             {
                 day = Numbers[which];
                 big.Text = "DAY " + day;
-                small.Text = day == 5 ? "the last day" : day > 5 ? "the extra day" : "of 5";
+                small.Text = GTMSettings.DaySubline(day);
             }
             // the game runs faster than the clock while you wake up at the start: keep the day up long enough to read
             if (best > 0.6f && Time.timeScale > 1.5f && Time.unscaledTime > holdUntil)

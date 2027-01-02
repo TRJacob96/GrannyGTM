@@ -21,7 +21,7 @@ names, this one installs over its own earlier builds.
 | Press a button in a menu | Trigger on the button |
 | Hide, sleep, get in the car | X or Y |
 | Car forward / reverse | Either thumbstick forward / back |
-| Back to the start screen | Hold the left menu button for 1.5 seconds |
+| Pause, and from there RESUME or the main menu | **Click** the left menu button (click it again to resume). In the forest walk it still skips the walk, as before. |
 
 Whatever you pick up is shown in the hand you picked it up with and stays there until you
 drop it. A dropped thing lands with the game's own noise, which Granny comes to look at.
@@ -96,9 +96,68 @@ Text is white with a black outline, in Fredoka One, on bright panels over a colo
 - **How tall do you feel**: Tall, Medium, Short, Tiny (see Moving). Short is the default.
 - The house is always lit the same way, there is nothing to choose (see Light).
 - PLAY shows the story page; CONTINUE loads the game in the background with a loading bar.
+- **SETTINGS ROOM** (next to PLAY) is a room to walk around in with more settings, a
+  computer and the controls (see Settings room).
 
 The lines under it show the build version, whether the headset and both controllers were
 found, and the last problem the game logged (see "If it crashes").
+
+## Pause
+
+**Click the left menu button** (press and let go) in the house or at the ending. The game
+freezes completely (`Time.timeScale` 0 and the sound paused: Granny, doors, the clock) and
+the start screen opens in front of you with a **PAUSED** page: the day, **RESUME**, and
+**MAIN MENU** (click it twice: the first click changes it to "CLICK AGAIN TO LEAVE"). The
+menu button again, or RESUME, carries on from the same moment.
+
+- The click that resumes is not passed on to the game (`GTMInput.Swallow`), and the hands
+  start over so the time spent in the menu does not fling you.
+- The time spent paused is taken off the timeouts of the rig (the wake up, the catch), and
+  the pause holds against the game's own scripts that set the time back to normal.
+- MAIN MENU loads the menu scene behind the loading screen and then shows the start screen.
+- It works in the house and the ending. The forest walk keeps the game's own use of the
+  button (skip).
+- The old "hold the menu button 1.5 seconds" is gone.
+
+## Game modes and Granny's speed
+
+Chosen in the settings room (saved, used the next time a game starts):
+
+- **Classic**: five days, like the real game.
+- **Endless**: there is no last day. When a catch begins on day 5 the game's day counter
+  (`startNewDay.daysCounter`) is put back to 1, so the next night is day 2 again instead of
+  the game's ending. Day 5 goes back to day 2, not to day 1 (day 1 is the game's opening).
+- **One life**: the first catch ends the game. When a catch begins the counter is put to 5,
+  so the game's own count reaches 6 and it runs its own game over.
+- **Granny speed**: Slower 0.8, Normal 1, Faster 1.3, Crazy 1.7 times. Her run speed and the
+  speed of her run animation (`grannysVarSpeed`, `grannysAnimSpeed`) are multiplied once,
+  after her own `Start` has set them for the difficulty. Her slow walk around the house is
+  left as the game made it.
+- The story page ("You have 5 days.") and the day screen ("of 5", "endless", "one life")
+  say which mode it is. `GTMModes.cs`.
+
+## Settings room
+
+**SETTINGS ROOM** on the menu. A room 6.4 m wide that you stand and walk around in with the
+same Gorilla Tag movement as the house, at normal size (the house is scaled up, this is
+not). Point and pull the trigger on a board or a key. The walls are solid; if something
+puts you outside the room, you are put back in the middle.
+
+| Wall | What is on it |
+|---|---|
+| In front | **GAME MODE** and **GRANNY SPEED** |
+| Left | **HOW TALL DO YOU FEEL?** (the same as on the menu; the floor moves while you stand there, so you can try it) and **HOW TO PLAY** |
+| Right | **THE COMPUTER**: a keyboard, and codes |
+| Behind | the **PLAY** door and the **BACK** door |
+
+The menu button goes back to the menu. The difficulty, the extra lock and the fur colour are
+on the menu itself.
+
+The computer takes a code and ENTER. **NIGHT** switches the lights out (the house is much
+darker, the same light level as "1" in `GTMLight`; type it again for the normal light) and
+**RESET** puts every choice back how it was at the start. Anything else answers that codes
+for friends' rooms need multiplayer, which is not built. The code is in `GTMStageRoom.cs`,
+`RunCode`.
 
 ## When Granny gets you
 
@@ -175,8 +234,10 @@ the size it is read at, and nothing in the per-frame code allocates.
   doors, flashlight, shotgun, crossbow, traps, well, fuel) is pointed at the hand
   instead, and carried things are shown in the hand.
 - `GTMCharacterStage.cs` is the start screen (the menu and the pointing), `GTMStagePages.cs`
-  its other pages (logo and loading bar, story, terms), `GTMLabel.cs` the outlined text,
-  `GTMSettings.cs` the difficulty and lock, `GTMPerformance.cs` the speed settings.
+  its other pages (logo and loading bar, story, terms, the pause page), `GTMStageRoom.cs`
+  the settings room, `GTMLabel.cs` the outlined text, `GTMSettings.cs` the difficulty, lock,
+  mode and speed, `GTMPerformance.cs` the speed settings.
+- `GTMPause.cs` freezes the game; `GTMModes.cs` carries out the game mode and Granny's speed.
 - `GTMLight.cs`, `GTMHud.cs`, `GTMCameras.cs` (every other camera: waking up, hiding, the
   car, the endings; they stay where the game puts them and your head turning is added on
   top).
@@ -222,11 +283,18 @@ memory by itself when the system says memory is short.
   Granny's "Hit" animation plays on her when it is asked for; that the bear trap's own
   trigger fires for the player's body.
 - Granny's own touch-screen buttons (the old on-screen pause button and the like) are
-  not usable in VR. The pause menu is not reachable.
+  not usable in VR. Use the left menu button for the pause screen.
+- The pause screen, the settings room and the modes have only been compiled, not run. The
+  things most likely to need a look: the game freezing and carrying on cleanly, the start
+  screen drawing over the frozen game, walking around the settings room (the body and the
+  view ride on the same movement as in the house, at scale 1), pointing at the small
+  keyboard keys, Granny's speed after the multiplier, and the day counter tricks of Endless
+  and One life.
 - The cameras the game uses for hiding places and the endings keep the game's own scale,
   so the world looks a little bigger there.
-- Not built yet: the settings room (only Granny, only Grandpa, both, more modes) and the
-  computer for codes and multiplayer.
+- Not built: Grandpa (he is out of the Quest build on purpose; his code is on the
+  `grandpa-mobile` branch), and multiplayer with room codes (it needs an online service for
+  rooms and players, which is a project of its own; the computer only takes local codes).
 - `tools-gtm/convert.py` is the converter that made the character files from the GLBs.
 
 ## Credits and licence

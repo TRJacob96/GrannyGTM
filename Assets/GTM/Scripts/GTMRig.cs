@@ -41,6 +41,7 @@ namespace GTM
         GTMHud hud;
         readonly GTMDeath death = new GTMDeath();
         readonly GTMTraps traps = new GTMTraps();
+        readonly GTMModes modes = new GTMModes();
         GTMDayScreen dayScreen;
         float nextDays;
         bool deathFrozen;
@@ -55,6 +56,11 @@ namespace GTM
         bool haveSafe;
         float nextSafe;
         float nextIgnore;
+
+        // the pause screen: the time spent on it is taken off every timeout, and the hands start over when it closes
+        bool stageWasOpen;
+        bool settle;
+        float seenPause;
 
         bool started;
         bool attached;
@@ -74,10 +80,33 @@ namespace GTM
         float nextSearch;
         readonly HashSet<string> reported = new HashSet<string>();
 
+        static GTMRig instance;
+
         public static GTMRig Create()
         {
             GameObject go = new GameObject("GTM Rig");
-            return go.AddComponent<GTMRig>();
+            instance = go.AddComponent<GTMRig>();
+            return instance;
+        }
+
+        // one line about the run, for the pause screen
+        public static string RunLine()
+        {
+            GTMRig r = instance;
+            if (r == null || r.dayScreen == null || r.dayScreen.DayNumber < 1f)
+            {
+                return "";
+            }
+            int day = Mathf.Min(6, Mathf.RoundToInt(r.dayScreen.DayNumber));
+            switch (GTMSettings.Mode)
+            {
+                case GTMSettings.ModeEndless:
+                    return "Day " + day + "  -  no last day";
+                case GTMSettings.ModeOneLife:
+                    return "One life  -  do not get caught";
+                default:
+                    return day > 5 ? "The extra day" : "Day " + day + " of 5";
+            }
         }
 
         void OnEnable()
@@ -94,7 +123,11 @@ namespace GTM
         {
             if (changedTime)
             {
-                Time.timeScale = 1f;
+                GTMPause.SetScale(1f);
+            }
+            if (instance == this)
+            {
+                instance = null;
             }
             others.SetBlackout(false);
             others.Restore();
@@ -160,12 +193,38 @@ namespace GTM
             if (GTMCharacterStage.IsOpen)
             {
                 interact.Hide();
+                stageWasOpen = true;
                 return;
+            }
+            if (stageWasOpen)
+            {
+                // the pause screen has closed: the hands have moved while the game stood still, so they start over,
+                // and the time spent there does not count towards any of the timeouts
+                stageWasOpen = false;
+                settle = true;
+                GTMPerformance.Foveation(3);
+                float total = GTMPause.Total;
+                float gap = total - seenPause;
+                seenPause = total;
+                if (gap > 0f)
+                {
+                    introStart += gap;
+                    wakeStart += gap;
+                    death.Postpone(gap);
+                }
             }
             others.Poll(false);
             GTMPerformance.TrimCameras();
             RefreshHead();
             WatchDays();
+            try
+            {
+                modes.Tick();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
 
             if (!attached)
             {
@@ -245,6 +304,11 @@ namespace GTM
                 haveLeft = GTMInput.HandPose(false, out lp, out lr);
                 haveRight = GTMInput.HandPose(true, out rp, out rr);
                 gorilla.SetTracking(lastHeadPos, lastHeadRot, haveLeft, lp, lr, haveRight, rp, rr);
+                if (settle)
+                {
+                    settle = false;
+                    gorilla.ResetMotion();
+                }
             }
             catch (Exception e)
             {
@@ -479,7 +543,7 @@ namespace GTM
                 // the player is switched off until the wake up is over: keep the screen black and run it fast
                 intro = true;
                 introStart = Time.unscaledTime;
-                Time.timeScale = IntroSpeed;
+                GTMPause.SetScale(IntroSpeed);
                 changedTime = true;
                 others.SetBlackout(true);
             }
@@ -490,7 +554,7 @@ namespace GTM
             intro = false;
             if (changedTime)
             {
-                Time.timeScale = 1f;
+                GTMPause.SetScale(1f);
                 changedTime = false;
             }
             others.SetBlackout(false);
@@ -512,13 +576,14 @@ namespace GTM
             {
                 return;
             }
-            if (dayScreen != null && dayScreen.DayNumber >= 5f)
+            // the game has already counted the new day when the player is put to bed: 6 is the game over, not a night
+            if (dayScreen != null && dayScreen.DayNumber >= 6f)
             {
                 return;
             }
             waking = true;
             wakeStart = Time.unscaledTime;
-            Time.timeScale = WakeSpeed;
+            GTMPause.SetScale(WakeSpeed);
             changedTime = true;
         }
 
@@ -531,7 +596,7 @@ namespace GTM
             waking = false;
             if (!intro)
             {
-                Time.timeScale = 1f;
+                GTMPause.SetScale(1f);
                 changedTime = false;
             }
         }
@@ -736,7 +801,7 @@ namespace GTM
 
                 if (GTMInput.HandTracked(false) || GTMInput.HandTracked(true))
                 {
-                    toast.Show("Push off the floor with your hands to move (walls are slippery)\nGrip: grab, open, use    Trigger: shoot    B: drop    X / Y: hide\n" + GTMInput.Describe(), 12f);
+                    toast.Show("Push off the floor with your hands to move (walls are slippery)\nGrip: grab, open, use    Trigger: shoot    B: drop    X / Y: hide    Menu: pause\n" + GTMInput.Describe(), 12f);
                 }
                 else
                 {

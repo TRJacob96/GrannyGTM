@@ -19,6 +19,7 @@ namespace GTM
         public float idle;            // a slow breathing, to show what to press next
         public bool selected;
         public bool hovered;
+        public int choice;            // which of a row of choices this button is (the same choice can be on two screens)
 
         Vector3 baseScale;
         Material viewMaterial;
@@ -74,6 +75,8 @@ namespace GTM
     //   Terms    the warnings, terms and privacy text, which must be scrolled to the end (the first time only)
     //   Menu     how hard Granny is, the extra lock, how tall you feel, the colour of the gorilla, PLAY
     //   Welcome  the story, and CONTINUE
+    //   Pause    the game is frozen: RESUME, or back to the start screen (opened by the menu button in the house)
+    //   Room     the settings room: a room to walk around in, with the settings on its walls (GTMStageRoom.cs)
     // This file has the menu and the pointing; GTMStagePages.cs has the other pages.
     public partial class GTMCharacterStage : MonoBehaviour
     {
@@ -82,11 +85,14 @@ namespace GTM
             Loading = 0,
             Terms = 1,
             Menu = 2,
-            Welcome = 3
+            Welcome = 3,
+            Pause = 4,
+            Room = 5
         }
 
         static GTMCharacterStage current;
         static bool splashShown;          // the logo screen is shown once each time the app starts
+        static bool openAsPause;          // set just before the stage is made, to open it as the pause screen
 
         const float Ring = 2.6f;          // how far from you the panels are
         const float SideAngle = 38f;      // the two side panels, left and right of the middle
@@ -98,7 +104,8 @@ namespace GTM
 
         Camera cam;
         Transform content;
-        readonly Transform[] roots = new Transform[4];
+        readonly Transform[] roots = new Transform[6];
+        Transform backdrop;               // the glows and sparkles; everything but the room has them
         Transform buildRoot;
         Page page = Page.Loading;
         Texture2D glow;
@@ -127,6 +134,8 @@ namespace GTM
         float dwell;
         GTMStageButton dwellTarget;
         bool starting;
+        bool leaving;                     // going back to the start screen from the pause screen
+        bool holdingPause;                // this stage is what has the game frozen
         float opened;
 
         // the night behind everything: deep violet, lit by big soft colours
@@ -174,10 +183,57 @@ namespace GTM
             }
         }
 
+        // the menu button in the house: freezes the game and shows the pause screen
+        public static void OpenPause()
+        {
+            if (current != null)
+            {
+                return;
+            }
+            openAsPause = true;
+            Open();
+        }
+
+        // the menu button, clicked while the start screen or the pause screen is up
+        public static void OnMenuButton()
+        {
+            if (current != null)
+            {
+                current.MenuButton();
+            }
+        }
+
+        void MenuButton()
+        {
+            if (starting || leaving)
+            {
+                return;
+            }
+            if (page == Page.Pause)
+            {
+                Resume();
+            }
+            else if (page == Page.Room || page == Page.Welcome)
+            {
+                ShowPage(Page.Menu);
+            }
+        }
+
         void Awake()
         {
             DontDestroyOnLoad(gameObject);
-            Time.timeScale = 1f;
+            bool pause = openAsPause;
+            openAsPause = false;
+            if (pause)
+            {
+                // the house stops while this screen is up (see GTMPause)
+                GTMPause.Begin();
+                holdingPause = true;
+            }
+            else
+            {
+                GTMPause.Clear();
+            }
 
             GameObject camGo = new GameObject("Stage Camera");
             camGo.transform.SetParent(transform, false);
@@ -209,6 +265,14 @@ namespace GTM
             Build(BuildBackdrop);
             Build(BuildLoadingPage);
             Build(BuildPointer);
+
+            if (pause)
+            {
+                // only what the pause screen needs; the start screen is built if you leave the game
+                Build(BuildPause);
+                ShowPage(Page.Pause);
+                return;
+            }
 
             bool logo = !splashShown;
             splashShown = true;
@@ -288,7 +352,19 @@ namespace GTM
 
         void ShowPage(Page next)
         {
+            if (page == Page.Room && next != Page.Room)
+            {
+                LeaveRoom();
+            }
+            if (next == Page.Room)
+            {
+                EnsureRoom();
+            }
             page = next;
+            if (backdrop != null)
+            {
+                backdrop.gameObject.SetActive(next != Page.Room);
+            }
             for (int i = 0; i < roots.Length; i++)
             {
                 if (roots[i] != null)
@@ -304,6 +380,33 @@ namespace GTM
             dwell = 0f;
             dwellTarget = null;
             opened = Time.unscaledTime;      // the page settles into place
+            if (next == Page.Room)
+            {
+                EnterRoom();
+            }
+            else
+            {
+                Recenter();
+            }
+        }
+
+        // A page opens in front of you, whichever way you are facing and wherever you stand (you may have walked
+        // round the play space, or been turned round in the house when the pause screen opened).
+        void Recenter()
+        {
+            Vector3 p;
+            Quaternion r;
+            if (GTMInput.VRActive && GTMInput.HeadPose(out p, out r))
+            {
+                content.localPosition = new Vector3(p.x, 0f, p.z);
+                content.localRotation = Quaternion.Euler(0f, GTMRig.Yaw(r), 0f);
+            }
+            else
+            {
+                content.localPosition = Vector3.zero;
+                content.localRotation = Quaternion.identity;
+            }
+            Physics.SyncTransforms();
         }
 
         void OnEnable()
@@ -319,6 +422,12 @@ namespace GTM
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (holdingPause)
+            {
+                // never leave the house frozen behind
+                holdingPause = false;
+                GTMPause.End();
+            }
         }
 
         // keep the view glued to the headset as late as possible
@@ -326,6 +435,18 @@ namespace GTM
         {
             Drive();
             GTMInput.ApplyHead(cam.transform);
+            if (page == Page.Room)
+            {
+                RoomVisuals();
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (page == Page.Room)
+            {
+                RoomVisuals();
+            }
         }
 
         void Drive()
@@ -452,12 +573,14 @@ namespace GTM
         void BuildBackdrop()
         {
             // big soft colours far behind everything, and sparkles all around
-            GameObject floor = Quad("Floor glow", content, new Vector3(0f, 0.01f, Ring), new Vector2(14f, 14f), glow, new Color(0.55f, 0.3f, 1f, 0.6f), QBack, false);
+            backdrop = new GameObject("Backdrop").transform;
+            backdrop.SetParent(content, false);
+            GameObject floor = Quad("Floor glow", backdrop, new Vector3(0f, 0.01f, Ring), new Vector2(14f, 14f), glow, new Color(0.55f, 0.3f, 1f, 0.6f), QBack, false);
             floor.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            Halo("Glow pink", content, new Vector3(-4.8f, 2.4f, 5.2f), new Vector2(10f, 8f), new Color(1f, 0.25f, 0.6f, 0.62f), QBack + 1);
-            Halo("Glow cyan", content, new Vector3(4.8f, 1.9f, 5.2f), new Vector2(10f, 8f), new Color(0.1f, 0.85f, 1f, 0.55f), QBack + 2);
-            Halo("Glow violet", content, new Vector3(0f, 2.1f, Ring + 1f), new Vector2(8f, 6f), new Color(0.62f, 0.35f, 1f, 0.55f), QBack + 3);
-            Halo("Glow gold", content, new Vector3(0f, 0.3f, 6.5f), new Vector2(13f, 4.5f), new Color(1f, 0.6f, 0.12f, 0.45f), QBack + 4);
+            Halo("Glow pink", backdrop, new Vector3(-4.8f, 2.4f, 5.2f), new Vector2(10f, 8f), new Color(1f, 0.25f, 0.6f, 0.62f), QBack + 1);
+            Halo("Glow cyan", backdrop, new Vector3(4.8f, 1.9f, 5.2f), new Vector2(10f, 8f), new Color(0.1f, 0.85f, 1f, 0.55f), QBack + 2);
+            Halo("Glow violet", backdrop, new Vector3(0f, 2.1f, Ring + 1f), new Vector2(8f, 6f), new Color(0.62f, 0.35f, 1f, 0.55f), QBack + 3);
+            Halo("Glow gold", backdrop, new Vector3(0f, 0.3f, 6.5f), new Vector2(13f, 4.5f), new Color(1f, 0.6f, 0.12f, 0.45f), QBack + 4);
             BuildSparkles();
         }
 
@@ -515,7 +638,7 @@ namespace GTM
             mesh.RecalculateBounds();
 
             GameObject go = new GameObject("Sparkles");
-            go.transform.SetParent(content, false);
+            go.transform.SetParent(backdrop != null ? backdrop : content, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = GTMUI.Flat(glow, Color.white, QBack + 10);
@@ -652,6 +775,7 @@ namespace GTM
                 Vector3 pos = new Vector3(-0.72f + i * 0.48f, -0.01f, -0.01f);
                 GTMStageButton b = Button("Height " + GTMSettings.HeightNames[i], t, pos, new Vector2(0.44f, 0.2f), normal, chosen, delegate { PickHeight(captured); }, i == selected);
                 b.hoverScale = 1.08f;
+                b.choice = i;
                 heights.Add(b);
                 Label(t, GTMSettings.HeightNames[i], pos, 0.0072f);
             }
@@ -662,12 +786,18 @@ namespace GTM
         {
             buildRoot = roots[(int)Page.Menu];
             Transform t = Anchor("Play", 0f, 0.56f);
-            Halo("Play glow", t, new Vector3(0f, 0f, 0.01f), new Vector2(3.4f, 1.2f), new Color(0.4f, 1f, 0.5f, 0.5f), QPanel - 10);
+            Halo("Play glow", t, new Vector3(0f, 0f, 0.01f), new Vector2(4.2f, 1.2f), new Color(0.4f, 1f, 0.5f, 0.5f), QPanel - 10);
             Texture2D tex = Pill(512, 114, new Color(0.62f, 1f, 0.42f, 1f), new Color(0.1f, 0.74f, 0.46f, 1f), White, 5);
-            GTMStageButton b = Button("Play", t, Vector3.zero, new Vector2(1.7f, 0.38f), tex, null, StartGame, false);
+            GTMStageButton b = Button("Play", t, new Vector3(-0.72f, 0f, 0f), new Vector2(1.45f, 0.38f), tex, null, StartGame, false);
             b.hoverScale = 1.07f;
             b.idle = 0.012f;
-            Label(t, "PLAY", Vector3.zero, 0.0175f);
+            Label(t, "PLAY", new Vector3(-0.72f, 0f, 0f), 0.0175f);
+
+            // the settings room: a room to walk around in, with more settings, a computer and the controls
+            Texture2D room = Pill(512, 114, new Color(0.55f, 0.85f, 1f, 1f), new Color(0.35f, 0.3f, 0.95f, 1f), White, 5);
+            GTMStageButton r = Button("Settings room", t, new Vector3(0.78f, 0f, 0f), new Vector2(1.35f, 0.38f), room, null, delegate { ShowPage(Page.Room); }, false);
+            r.hoverScale = 1.07f;
+            Label(t, "SETTINGS ROOM", new Vector3(0.78f, 0f, 0f), 0.0074f);
         }
 
         void BuildStatus()
@@ -725,9 +855,17 @@ namespace GTM
             GTMSettings.Height = index;
             for (int i = 0; i < heights.Count; i++)
             {
-                heights[i].selected = i == index;
+                heights[i].selected = heights[i].choice == index;
             }
-            heightNote.Text = GTMSettings.HeightNotes[index];
+            if (heightNote != null)
+            {
+                heightNote.Text = GTMSettings.HeightNotes[index];
+            }
+            if (roomHeightNote != null)
+            {
+                roomHeightNote.Text = GTMSettings.HeightNotes[index];
+            }
+            HeightChanged();
         }
 
         void ToggleLock()
@@ -757,6 +895,10 @@ namespace GTM
             }
             if (welcomeBuilt)
             {
+                if (daysLine != null)
+                {
+                    daysLine.Text = GTMSettings.DaysLine;
+                }
                 ShowPage(Page.Welcome);
             }
             else
@@ -824,6 +966,7 @@ namespace GTM
 
         public void Close()
         {
+            LeaveRoom();
             foreach (Canvas c in hiddenCanvases)
             {
                 if (c != null)
@@ -871,14 +1014,22 @@ namespace GTM
                 sparkles.Rotate(0f, 1.6f * Time.unscaledDeltaTime, 0f, Space.Self);
             }
             AnimateLoading();
-            if (starting)
+            if (starting || leaving)
             {
                 return;
             }
 
-            // everything settles into place when a page opens
+            // everything settles into place when a page opens (the room stays as it is: you are standing in it)
             float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((Time.unscaledTime - opened) / 0.5f));
-            content.localScale = Vector3.one * Mathf.Lerp(0.9f, 1f, k);
+            content.localScale = Vector3.one * (page == Page.Room ? 1f : Mathf.Lerp(0.9f, 1f, k));
+            if (page == Page.Room)
+            {
+                RoomStep();
+            }
+            else if (page == Page.Pause)
+            {
+                TickPause();
+            }
 
             if (page == Page.Loading)
             {
@@ -902,7 +1053,9 @@ namespace GTM
             GTMStageButton hit = null;
             RaycastHit info;
             float reach = 8f;
-            if (haveRay && Physics.Raycast(ray, out info, reach, ~0, QueryTriggerInteraction.Ignore))
+            // while the game is paused no physics step happens: the buttons are told to the physics engine by hand
+            Physics.SyncTransforms();
+            if (haveRay && Physics.Raycast(ray, out info, reach, PointerMask, QueryTriggerInteraction.Ignore))
             {
                 hit = info.collider.GetComponent<GTMStageButton>();
                 reach = info.distance;
@@ -974,12 +1127,18 @@ namespace GTM
                 // the gorilla turns slowly and breathes a little
                 if (previewHolder != null)
                 {
-                    previewHolder.Rotate(0f, 16f * Time.deltaTime, 0f, Space.Self);
+                    previewHolder.Rotate(0f, 16f * Time.unscaledDeltaTime, 0f, Space.Self);
                     Vector3 p = previewHolder.localPosition;
-                    p.y = previewBase + Mathf.Sin(Time.time * 1.4f) * 0.018f;
+                    p.y = previewBase + Mathf.Sin(Time.unscaledTime * 1.4f) * 0.018f;
                     previewHolder.localPosition = p;
                 }
             }
+        }
+
+        // the pointer sees everything except the player's own body (the gorilla's layer)
+        static int PointerMask
+        {
+            get { return ~(1 << 3); }
         }
 
         // True while the pointer's button is held down (the trigger of the hand that points, or the mouse).
@@ -1041,7 +1200,7 @@ namespace GTM
                 click = GTMInput.SelectPressed(true) || GTMInput.SelectPressed(false);
                 if (hover != null && hover == dwellTarget)
                 {
-                    dwell += Time.deltaTime;
+                    dwell += Time.unscaledDeltaTime;
                     if (dwell > 1.4f)
                     {
                         click = true;

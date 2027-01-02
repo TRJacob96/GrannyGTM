@@ -5,10 +5,106 @@ namespace GTM
     // Options chosen on the start screen.
     public static class GTMSettings
     {
-        // The house is always lit the same way; there is nothing to choose (see GTMLight for how bright).
+        // The house is lit the same way for everyone (see GTMLight for how bright). The only way to change it is a
+        // secret code typed on the computer in the settings room: "lights out".
+        public const string NightKey = "GTM.Night";
+
+        public static bool Night
+        {
+            get { return PlayerPrefs.GetInt(NightKey, 0) == 1; }
+            set { PlayerPrefs.SetInt(NightKey, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
         public static int Brightness
         {
-            get { return 3; }
+            get { return Night ? 1 : 3; }
+        }
+
+        // ------------------------------------------------------------ game mode (the settings room)
+        public const int ModeClassic = 0;
+        public const int ModeEndless = 1;
+        public const int ModeOneLife = 2;
+
+        public static readonly string[] ModeNames = { "Classic", "Endless", "One life" };
+        public static readonly string[] ModeNotes =
+        {
+            "Five days, like the real game.",
+            "The days never run out.\nAfter day 5 it goes back to day 2.",
+            "Get caught once and it is over."
+        };
+        const string ModeKey = "GTM.Mode";
+
+        public static int Mode
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(ModeKey, 0), 0, ModeNames.Length - 1); }
+            set { PlayerPrefs.SetInt(ModeKey, Mathf.Clamp(value, 0, ModeNames.Length - 1)); PlayerPrefs.Save(); }
+        }
+
+        // the sentence on the story page about how long you have (the real game says five days)
+        public static string DaysLine
+        {
+            get
+            {
+                switch (Mode)
+                {
+                    case ModeEndless:
+                        return "There is no last day.";
+                    case ModeOneLife:
+                        return "You only get one day.";
+                    default:
+                        return "You have 5 days.";
+                }
+            }
+        }
+
+        // the small line under the big day number when a day starts
+        public static string DaySubline(int day)
+        {
+            switch (Mode)
+            {
+                case ModeEndless:
+                    return "endless";
+                case ModeOneLife:
+                    return "one life";
+                default:
+                    return day == 5 ? "the last day" : day > 5 ? "the extra day" : "of 5";
+            }
+        }
+
+        // ------------------------------------------------------------ how fast Granny runs (the settings room)
+        public static readonly string[] SpeedNames = { "Slower", "Normal", "Faster", "Crazy" };
+        public static readonly string[] SpeedNotes =
+        {
+            "She hurries a little less.",
+            "As fast as the game made her.",
+            "She really hurries.",
+            "Run for your life."
+        };
+        static readonly float[] speedFactor = { 0.8f, 1f, 1.3f, 1.7f };
+        const string SpeedKey = "GTM.GrannySpeed";
+
+        public static int GrannySpeed
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(SpeedKey, 1), 0, SpeedNames.Length - 1); }
+            set { PlayerPrefs.SetInt(SpeedKey, Mathf.Clamp(value, 0, SpeedNames.Length - 1)); PlayerPrefs.Save(); }
+        }
+
+        // what her chasing speed is multiplied by
+        public static float SpeedFactor
+        {
+            get { return speedFactor[GrannySpeed]; }
+        }
+
+        // back to how a new install starts (the RESET code on the computer); the terms stay agreed
+        public static void ResetChoices()
+        {
+            PlayerPrefs.SetInt(DifficultyKey, 2);
+            PlayerPrefs.SetInt(LockKey, 0);
+            PlayerPrefs.SetInt(HeightKey, 2);
+            PlayerPrefs.SetInt(ModeKey, 0);
+            PlayerPrefs.SetInt(SpeedKey, 1);
+            PlayerPrefs.SetInt(NightKey, 0);
+            PlayerPrefs.Save();
         }
 
         // ------------------------------------------------------------ height

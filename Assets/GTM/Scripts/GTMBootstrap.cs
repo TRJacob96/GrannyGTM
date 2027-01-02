@@ -173,29 +173,49 @@ namespace GTM
         }
     }
 
-    // C on a keyboard, or holding the left menu button for a moment, goes back to the start screen
+    // Clicking the left menu button pauses the game: the house freezes and a screen offers RESUME or the MAIN MENU.
+    // Clicking it again resumes. (In the forest scene the button still skips the walk, as before.) C on a keyboard
+    // opens the start screen when there is no headset.
     public class GTMKeys : MonoBehaviour
     {
-        float held;
+        int failures;
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.C) && !GTMInput.VRActive)
+            try
+            {
+                Step();
+            }
+            catch (Exception e)
+            {
+                if (failures++ < 3)
+                {
+                    Debug.LogError("GTM: the menu button had a problem: " + e);
+                }
+            }
+        }
+
+        void Step()
+        {
+            bool vr = GTMInput.VRActive;
+            if (!vr && Input.GetKeyDown(KeyCode.C))
             {
                 GTMCharacterStage.Open();
             }
-            if (GTMInput.Held(Btn.Menu))
+            bool menu = vr ? GTMInput.Pressed(Btn.Menu) : Input.GetKeyDown(KeyCode.Escape);
+            if (!menu)
             {
-                held += Time.unscaledDeltaTime;
-                if (held > 1.5f)
-                {
-                    held = 0f;
-                    GTMCharacterStage.Open();
-                }
+                return;
             }
-            else
+            if (GTMCharacterStage.IsOpen)
             {
-                held = 0f;
+                GTMCharacterStage.OnMenuButton();
+                return;
+            }
+            string scene = SceneManager.GetActiveScene().name;
+            if (scene == "Scene" || scene == "EndScene")
+            {
+                GTMCharacterStage.OpenPause();
             }
         }
     }

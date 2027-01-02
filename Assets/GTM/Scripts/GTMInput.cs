@@ -15,7 +15,7 @@ namespace GTM
     public static class GTMInput
     {
         // shown on the start screen so it is obvious which build is running
-        public const string Version = "0.6";
+        public const string Version = "0.7";
 
         const int ButtonCount = 13;
         static readonly bool[] now = new bool[ButtonCount];
@@ -281,6 +281,13 @@ namespace GTM
             now[(int)Btn.LStick] = Digital(l, CommonUsages.primary2DAxisClick);
             now[(int)Btn.Menu] = Digital(l, CommonUsages.menuButton);
 
+            // the game ignores the buttons again once every one of them has been let go (see Swallow)
+            if (swallowing && !now[(int)Btn.RTrigger] && !now[(int)Btn.LTrigger] && !now[(int)Btn.RGrip] && !now[(int)Btn.LGrip]
+                && !now[(int)Btn.A] && !now[(int)Btn.B] && !now[(int)Btn.X] && !now[(int)Btn.Y] && !now[(int)Btn.Menu])
+            {
+                swallowing = false;
+            }
+
             // either thumbstick pushed forward or back, used for the car
             float ry = StickY(r);
             float ly = StickY(l);
@@ -334,9 +341,24 @@ namespace GTM
             return Held(b);
         }
 
+        static bool swallowing;
+
+        // True while the start screen or the pause screen is up, and until the buttons are let go after it closes:
+        // clicking RESUME with A must not also "use" whatever the hand happens to point at in the house.
+        public static bool Suppressed
+        {
+            get { return swallowing || GTMCharacterStage.IsOpen; }
+        }
+
+        // a click on a screen is about to close it: the game does not get that press
+        public static void Swallow()
+        {
+            swallowing = true;
+        }
+
         static bool Mapped(KeyCode key, int mode)
         {
-            if (!VRActive)
+            if (!VRActive || Suppressed)
             {
                 return false;
             }
@@ -381,7 +403,7 @@ namespace GTM
 
         public static bool MouseDown(int button)
         {
-            return Input.GetMouseButtonDown(button) || (button == 0 && VRActive && (Pressed(Btn.RTrigger) || Pressed(Btn.LTrigger)));
+            return Input.GetMouseButtonDown(button) || (button == 0 && VRActive && !Suppressed && (Pressed(Btn.RTrigger) || Pressed(Btn.LTrigger)));
         }
     }
 }

@@ -24,6 +24,7 @@ namespace GTM
         Transform artRoot;
         Transform barFill;
         GTMLabel loadingLabel;
+        GTMLabel daysLine;             // "You have 5 days." (it says something else in the other game modes)
 
         // The key art is stored as the bytes of the picture itself: loading it here keeps it as it is (no import
         // settings that could squash or compress it).
@@ -178,7 +179,7 @@ namespace GTM
             Label(t, "Now you have to try to get out of her house,\nbut be careful and quiet. She hears everything.", new Vector3(0f, 0.31f, 0f), 0.0078f);
             Label(t, "If you drop something on the floor,\nshe hears it and comes running.", new Vector3(0f, -0.01f, 0f), 0.0078f);
             Label(t, "You can hide in wardrobes or under beds.", new Vector3(0f, -0.3f, 0f), 0.0078f);
-            Label(t, "You have 5 days.", new Vector3(0f, -0.52f, 0f), 0.0105f);
+            daysLine = Label(t, GTMSettings.DaysLine, new Vector3(0f, -0.52f, 0f), 0.0105f);
             Label(t, "Good luck!", new Vector3(0f, -0.75f, 0f), 0.0135f);
 
             Texture2D go = Pill(512, 104, new Color(0.62f, 1f, 0.42f, 1f), new Color(0.1f, 0.74f, 0.46f, 1f), White, 5);
@@ -192,6 +193,151 @@ namespace GTM
             b.hoverScale = 1.08f;
             Label(t, "BACK", new Vector3(-0.95f, -1.0f, 0f), 0.0078f);
             welcomeBuilt = true;
+        }
+
+        // ---------------------------------------------------------------- the pause screen
+
+        GTMLabel pauseLeave;
+        float leaveArmedUntil;
+
+        void BuildPause()
+        {
+            buildRoot = roots[(int)Page.Pause];
+            Transform t = Anchor("Pause", 0f, 1.5f);
+            Halo("Pause glow", t, new Vector3(0f, 0f, 0.01f), new Vector2(4.6f, 3.8f), new Color(0.35f, 0.62f, 1f, 0.5f), QPanel - 10);
+            Quad("Pause panel", t, Vector3.zero, new Vector2(2.3f, 1.95f),
+                Panel(368, 312, 54, new Color(0.3f, 0.56f, 1f, 0.97f), new Color(0.4f, 0.16f, 0.84f, 0.97f), new Color(1f, 0.86f, 0.35f, 0.95f)), Color.white, QPanel, false);
+            Label(t, "PAUSED", new Vector3(0f, 0.72f, 0f), 0.02f);
+            Label(t, GTMRig.RunLine(), new Vector3(0f, 0.46f, 0f), 0.0072f);
+
+            Texture2D go = Pill(512, 114, new Color(0.62f, 1f, 0.42f, 1f), new Color(0.1f, 0.74f, 0.46f, 1f), White, 5);
+            GTMStageButton resume = Button("Resume", t, new Vector3(0f, 0.06f, -0.01f), new Vector2(1.75f, 0.4f), go, null, Resume, false);
+            resume.hoverScale = 1.07f;
+            resume.idle = 0.012f;
+            Label(t, "RESUME", new Vector3(0f, 0.06f, 0f), 0.016f);
+
+            Texture2D leave = Pill(512, 104, new Color(1f, 0.7f, 0.3f, 1f), new Color(0.9f, 0.25f, 0.34f, 1f), White, 4);
+            GTMStageButton menu = Button("Main menu", t, new Vector3(0f, -0.42f, -0.01f), new Vector2(1.75f, 0.32f), leave, null, LeaveClick, false);
+            menu.hoverScale = 1.07f;
+            pauseLeave = Label(t, "MAIN MENU", new Vector3(0f, -0.42f, 0f), 0.0105f);
+
+            Label(t, "Click the menu button again to resume.", new Vector3(0f, -0.79f, 0f), 0.0048f);
+        }
+
+        // MAIN MENU leaves the game, so it asks twice
+        void LeaveClick()
+        {
+            if (Time.unscaledTime < leaveArmedUntil)
+            {
+                LeaveGame();
+                return;
+            }
+            leaveArmedUntil = Time.unscaledTime + 3f;
+            if (pauseLeave != null)
+            {
+                pauseLeave.Text = "CLICK AGAIN TO LEAVE";
+            }
+        }
+
+        void TickPause()
+        {
+            GTMPause.Hold();
+            if (leaveArmedUntil > 0f && Time.unscaledTime >= leaveArmedUntil)
+            {
+                leaveArmedUntil = 0f;
+                if (pauseLeave != null)
+                {
+                    pauseLeave.Text = "MAIN MENU";
+                }
+            }
+        }
+
+        // RESUME, or the menu button again: the house carries on from the same moment
+        void Resume()
+        {
+            if (starting || leaving)
+            {
+                return;
+            }
+            GTMInput.Swallow();          // the click must not also "use" something in the house
+            holdingPause = false;
+            GTMPause.End();
+            Close();
+        }
+
+        // Leaves the house for the start screen. The start screen is built behind the loading picture while the menu
+        // scene loads.
+        void LeaveGame()
+        {
+            if (starting || leaving)
+            {
+                return;
+            }
+            leaving = true;
+            holdingPause = false;
+            GTMPause.Clear();
+            if (laser != null)
+            {
+                laser.enabled = false;
+            }
+            if (dot != null)
+            {
+                dot.gameObject.SetActive(false);
+            }
+            SetProgress(0f, "Back to the start screen...");
+            ShowPage(Page.Loading);
+            StartCoroutine(LeaveRoutine());
+        }
+
+        System.Collections.IEnumerator LeaveRoutine()
+        {
+            // let the loading page reach the screen first
+            yield return null;
+            yield return null;
+            if (!ready)
+            {
+                StartCoroutine(BuildRest());
+            }
+            AsyncOperation op = null;
+            try
+            {
+                op = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync("Menu");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("GTM: could not leave the game: " + e.Message);
+            }
+            if (op == null)
+            {
+                // stay in the house, still paused
+                SetProgress(0f, "Could not leave the game");
+                yield return new WaitForSecondsRealtime(2.5f);
+                GTMPause.Begin();
+                holdingPause = true;
+                leaving = false;
+                ShowPage(Page.Pause);
+                yield break;
+            }
+            float shown = 0f;
+            while (!op.isDone)
+            {
+                float target = Mathf.Clamp01(op.progress / 0.9f);
+                shown = Mathf.MoveTowards(shown, target, Time.unscaledDeltaTime * 0.9f);
+                SetProgress(shown * 0.85f, "Back to the start screen...  " + Mathf.RoundToInt(shown * 85f) + "%");
+                yield return null;
+            }
+            // the rest of the start screen
+            float wait = 0f;
+            while (!ready && wait < 10f)
+            {
+                wait += Time.unscaledDeltaTime;
+                SetProgress(0.85f + built * 0.15f, "Almost there...");
+                yield return null;
+            }
+            SetProgress(1f, "");
+            yield return null;
+            leaving = false;
+            ShowPage(Page.Menu);
         }
 
         // ---------------------------------------------------------------- the terms

@@ -259,6 +259,18 @@ namespace GTM
             }
         }
 
+        // The HEIGHT choice was changed while standing (in the settings room): the virtual floor moves and the body
+        // settles onto it, so the new height can be felt at once.
+        public void SetFloorLift(float lift, Vector3 trackedHead)
+        {
+            if (!ready || !Finite(trackedHead))
+            {
+                return;
+            }
+            floorLift = lift;
+            floorLocal = Mathf.Min(floorLift, trackedHead.y - GTMWorld.MinHead);
+        }
+
         // Puts the rig where the head ends up at "headWorld", facing "yaw", given where the headset is in its own space.
         public void PlaceHead(Vector3 headWorld, float yaw, Vector3 trackedHead)
         {
