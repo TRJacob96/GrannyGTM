@@ -16,9 +16,13 @@ namespace GTM
         // back by the same amount, so it stays on the real controller
         public Vector3 wristOffset = new Vector3(0f, 0f, -GTMWorld.HandReach);
         public float bodyTurnSpeed = 6f;
+        // the fingers follow this player's own controllers (trigger, grip, face buttons); off for a hand that
+        // somebody else drives with SetFingers
+        public bool localFingers;
 
         AvatarInfo info;
         Transform head, body, armL, armR, handL, handR;
+        GTMHandPose fingersL, fingersR;
         readonly List<Renderer> tintable = new List<Renderer>();
         float yaw;
         bool placed;
@@ -65,6 +69,14 @@ namespace GTM
                     continue;
                 }
                 Transform parent = PartByName(piece.part);
+                if (piece.part == "handL")
+                {
+                    fingersL = GTMHandPose.TryCreate(mesh, true);
+                }
+                else if (piece.part == "handR")
+                {
+                    fingersR = GTMHandPose.TryCreate(mesh, false);
+                }
                 GameObject go = new GameObject(piece.mesh);
                 go.transform.SetParent(parent, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -128,6 +140,80 @@ namespace GTM
         void LateUpdate()
         {
             Pose();
+            if (localFingers)
+            {
+                GTMInput.Fingers l = GTMInput.FingersOf(false);
+                GTMInput.Fingers r = GTMInput.FingersOf(true);
+                if (holdingLeft)
+                {
+                    l = Closed(l);
+                }
+                if (holdingRight)
+                {
+                    r = Closed(r);
+                }
+                SetFingers(false, l.swing, l.fold, l.index, l.other);
+                SetFingers(true, r.swing, r.fold, r.index, r.other);
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (fingersL != null)
+            {
+                fingersL.Step(dt);
+            }
+            if (fingersR != null)
+            {
+                fingersR.Step(dt);
+            }
+        }
+
+        static GTMInput.Fingers Closed(GTMInput.Fingers f)
+        {
+            f.index = Mathf.Max(f.index, 0.8f);
+            f.other = Mathf.Max(f.other, 0.9f);
+            f.swing = Mathf.Max(f.swing, 0.45f);
+            return f;
+        }
+
+        // how closed one hand is: the thumb across the palm and over the fingers, the index finger, the other fingers
+        public void SetFingers(bool right, float swing, float fold, float index, float other)
+        {
+            GTMHandPose pose = right ? fingersR : fingersL;
+            if (pose != null)
+            {
+                pose.Set(swing, fold, index, other);
+            }
+        }
+
+        // where a held thing sits: the middle of the closed hand, in the avatar's own space (metres at size 1)
+        public Vector3 FistWorld(bool right)
+        {
+            Transform hand = right ? handR : handL;
+            return hand.TransformPoint(new Vector3(right ? FistX : -FistX, 0f, FistZ));
+        }
+
+        public Transform HandTransform(bool right)
+        {
+            return right ? handR : handL;
+        }
+
+        // the hollow inside a closed hand (model metres, the right hand; the left one is mirrored)
+        public const float FistX = -0.05f;
+        public const float FistZ = 0.085f;
+
+        // where the middle of a closed hand is, measured from the touch point the hand follows, in metres (times
+        // the avatar's size for house units); the same point as FistWorld, without waiting for the avatar to move
+        public static Vector3 FistOffset(bool right)
+        {
+            return new Vector3(right ? FistX : -FistX, 0f, FistZ - GTMWorld.HandReach);
+        }
+
+        bool holdingLeft, holdingRight;
+
+        // a hand that carries something closes around it whatever the buttons say
+        public void SetHolding(bool left, bool right)
+        {
+            holdingLeft = left;
+            holdingRight = right;
         }
 
         // places the head, body, arms and hands from the three targets; safe to call more than once a frame
@@ -149,7 +235,7 @@ namespace GTM
             if (flat.sqrMagnitude > 0.0001f)
             {
                 float want = Quaternion.LookRotation(flat, Vector3.up).eulerAngles.y;
-                yaw = placed ? Mathf.LerpAngle(yaw, want, 1f - Mathf.Exp(-bodyTurnSpeed * Time.deltaTime)) : want;
+                yaw = placed ? Mathf.LerpAngle(yaw, want, 1f - Mathf.Exp(-bodyTurnSpeed * Mathf.Min(Time.unscaledDeltaTime, 0.1f))) : want;
                 placed = true;
             }
             body.SetPositionAndRotation(headTarget.position, Quaternion.Euler(0f, yaw, 0f));

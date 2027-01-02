@@ -87,6 +87,11 @@ namespace GTM
         float start;
         float length = 1f;
         bool running;
+        bool flashing;
+        Color flashColor;
+        float flashStrength;
+        float flashStart;
+        float flashLength = 1f;
 
         public static GTMFade Create(Transform head)
         {
@@ -110,12 +115,44 @@ namespace GTM
             start = Time.unscaledTime;
             length = Mathf.Max(0.05f, seconds);
             running = true;
+            flashing = false;
             material.color = Color.black;
+            sheet.enabled = true;
+        }
+
+        // a coloured flash that is strongest at once and dies away (a hard landing); not while the screen is fading
+        public void Flash(Color color, float strength, float seconds)
+        {
+            if (running)
+            {
+                return;
+            }
+            flashColor = color;
+            flashStrength = Mathf.Clamp01(strength);
+            flashStart = Time.unscaledTime;
+            flashLength = Mathf.Max(0.05f, seconds);
+            flashing = true;
+            material.color = new Color(color.r, color.g, color.b, flashStrength);
             sheet.enabled = true;
         }
 
         void Update()
         {
+            if (flashing && !running)
+            {
+                float f = (Time.unscaledTime - flashStart) / flashLength;
+                if (f >= 1f)
+                {
+                    flashing = false;
+                    sheet.enabled = false;
+                }
+                else
+                {
+                    float fade = flashStrength * (1f - f) * (1f - f);
+                    material.color = new Color(flashColor.r, flashColor.g, flashColor.b, fade);
+                }
+                return;
+            }
             if (!running)
             {
                 return;

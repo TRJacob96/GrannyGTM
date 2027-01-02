@@ -93,6 +93,8 @@ namespace GTM
         static GTMCharacterStage current;
         static bool splashShown;          // the logo screen is shown once each time the app starts
         static bool openAsPause;          // set just before the stage is made, to open it as the pause screen
+        static bool openAsLeave;          // ... and to leave for the start screen at once (the hand panel's MAIN MENU)
+        bool pauseBuilt;                  // the pause screen exists (it is only made when it is needed)
 
         const float Ring = 2.6f;          // how far from you the panels are
         const float SideAngle = 38f;      // the two side panels, left and right of the middle
@@ -138,8 +140,8 @@ namespace GTM
         bool holdingPause;                // this stage is what has the game frozen
         float opened;
 
-        // the night behind everything: deep violet, lit by big soft colours
-        static readonly Color Ink = new Color(0.07f, 0.03f, 0.17f);
+        // the night behind everything: a deep grey, lit by big soft lights in paler greys
+        static readonly Color Ink = new Color(0.085f, 0.085f, 0.09f);
         static readonly Color White = new Color(1f, 1f, 1f, 0.9f);
 
         static readonly Color[] DifficultyColours =
@@ -194,6 +196,18 @@ namespace GTM
             Open();
         }
 
+        // MAIN MENU on the hand panel: no pause screen, straight to the loading picture and the start screen
+        public static void LeaveToMenu()
+        {
+            if (current != null)
+            {
+                return;
+            }
+            openAsPause = true;
+            openAsLeave = true;
+            Open();
+        }
+
         // the menu button, clicked while the start screen or the pause screen is up
         public static void OnMenuButton()
         {
@@ -224,6 +238,8 @@ namespace GTM
             DontDestroyOnLoad(gameObject);
             bool pause = openAsPause;
             openAsPause = false;
+            bool leave = openAsLeave;
+            openAsLeave = false;
             if (pause)
             {
                 // the house stops while this screen is up (see GTMPause)
@@ -268,8 +284,15 @@ namespace GTM
 
             if (pause)
             {
+                if (leave)
+                {
+                    // the pause screen is only built if leaving fails
+                    LeaveGame();
+                    return;
+                }
                 // only what the pause screen needs; the start screen is built if you leave the game
                 Build(BuildPause);
+                pauseBuilt = true;
                 ShowPage(Page.Pause);
                 return;
             }
@@ -498,7 +521,7 @@ namespace GTM
             go.transform.localPosition = pos;
             go.transform.localScale = new Vector3(size.x, size.y, 1f);
             Renderer r = go.GetComponent<Renderer>();
-            r.sharedMaterial = GTMUI.Flat(tex, tint, queue);
+            r.sharedMaterial = GTMUI.Flat(tex, GTMUI.Menu(tint), queue);
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             if (!solid)
@@ -528,12 +551,12 @@ namespace GTM
         // a rounded panel that goes from one colour at the top to another at the bottom, with an edge
         Texture2D Panel(int w, int h, int radius, Color top, Color bottom, Color edge)
         {
-            return GTMUI.RoundedRect(w, h, radius, top, bottom, edge, 4);
+            return GTMUI.RoundedRect(w, h, radius, GTMUI.Menu(top), GTMUI.Menu(bottom), GTMUI.Menu(edge), 4);
         }
 
         Texture2D Pill(int w, int h, Color top, Color bottom, Color edge, int edgePx)
         {
-            return GTMUI.RoundedRect(w, h, h / 2, top, bottom, edge, edgePx);
+            return GTMUI.RoundedRect(w, h, h / 2, GTMUI.Menu(top), GTMUI.Menu(bottom), GTMUI.Menu(edge), edgePx);
         }
 
         // the same colour, dimmed and darkened: a choice that is not picked
@@ -595,8 +618,8 @@ namespace GTM
             int[] tris = new int[count * 6];
             Color[] palette =
             {
-                new Color(1f, 0.35f, 0.7f), new Color(0.3f, 0.9f, 1f), new Color(1f, 0.85f, 0.25f),
-                new Color(0.65f, 0.45f, 1f), new Color(0.4f, 1f, 0.6f)
+                new Color(0.95f, 0.95f, 0.95f), new Color(0.78f, 0.78f, 0.78f), new Color(0.6f, 0.6f, 0.6f),
+                new Color(0.86f, 0.86f, 0.86f), new Color(0.68f, 0.68f, 0.68f)
             };
             Vector3 eye = new Vector3(0f, 1.6f, 0f);
             for (int i = 0; i < count; i++)
@@ -816,11 +839,11 @@ namespace GTM
             laser.positionCount = 2;
             laser.startWidth = 0.006f;
             laser.endWidth = 0.003f;
-            laser.sharedMaterial = GTMUI.Flat(null, new Color(0.85f, 0.93f, 1f, 0.85f), 3000);
+            laser.sharedMaterial = GTMUI.Flat(null, new Color(0.9f, 0.9f, 0.9f, 0.85f), 3000);
             laser.useWorldSpace = true;
             laser.enabled = false;
 
-            dot = Quad("Dot", transform, Vector3.zero, new Vector2(0.03f, 0.03f), GTMUI.Circle(32, Color.white, Color.white, 0), new Color(0.85f, 0.93f, 1f, 1f), 3001, false).transform;
+            dot = Quad("Dot", transform, Vector3.zero, new Vector2(0.03f, 0.03f), GTMUI.Circle(32, Color.white, Color.white, 0), new Color(0.9f, 0.9f, 0.9f, 1f), 3001, false).transform;
             dot.gameObject.SetActive(false);
         }
 

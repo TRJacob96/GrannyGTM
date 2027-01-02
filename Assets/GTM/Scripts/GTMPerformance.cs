@@ -37,6 +37,8 @@ namespace GTM
             {
                 Debug.LogWarning("GTM: could not set the quality: " + e.Message);
             }
+            // picture size, texture filtering and edge blur: the saved choice (see GTMQuality)
+            GTMQuality.Apply();
         }
 
         // Fixed foveated rendering: the edges of each eye are drawn with fewer pixels. Level 0 is off, 4 the most.

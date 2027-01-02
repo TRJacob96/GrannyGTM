@@ -15,7 +15,7 @@ namespace GTM
     public static class GTMInput
     {
         // shown on the start screen so it is obvious which build is running
-        public const string Version = "0.7";
+        public const string Version = "0.8";
 
         const int ButtonCount = 13;
         static readonly bool[] now = new bool[ButtonCount];
@@ -315,6 +315,99 @@ namespace GTM
             return !now[(int)b] && before[(int)b];
         }
 
+        // ------------------------------------------------------------ the fingers
+
+        // How closed each part of one hand is, 0 (open) to 1 (closed). The trigger bends the index finger, the grip
+        // bends the other three, and the thumb goes to a different place for each face button: A and X press it
+        // down across the palm, B and Y fold it over the fingers, the stick click tucks it in the far side. A thumb
+        // that only rests on a button, or on the stick, moves a little.
+        public struct Fingers
+        {
+            public float swing;    // the thumb across the palm
+            public float fold;     // the thumb over the fingers
+            public float index;
+            public float other;
+        }
+
+        static int fingersFrame = -1;
+        static Fingers leftFingers;
+        static Fingers rightFingers;
+
+        public static Fingers FingersOf(bool right)
+        {
+            if (fingersFrame != Time.frameCount)
+            {
+                fingersFrame = Time.frameCount;
+                leftFingers = ReadFingers(Get(ref leftDevice, ref nextLeft, XRNode.LeftHand));
+                rightFingers = ReadFingers(Get(ref rightDevice, ref nextRight, XRNode.RightHand));
+            }
+            return right ? rightFingers : leftFingers;
+        }
+
+        static Fingers ReadFingers(InputDevice d)
+        {
+            Fingers f = new Fingers();
+            if (!d.isValid)
+            {
+                return f;
+            }
+            float v;
+            if (d.TryGetFeatureValue(CommonUsages.trigger, out v))
+            {
+                f.index = Mathf.Clamp01(v);
+            }
+            if (d.TryGetFeatureValue(CommonUsages.grip, out v))
+            {
+                f.other = Mathf.Clamp01(v);
+            }
+
+            if (Digital(d, CommonUsages.primaryButton))                  // A, X
+            {
+                f.swing = Mathf.Max(f.swing, 0.9f);
+                f.fold = Mathf.Max(f.fold, 0.1f);
+            }
+            if (Digital(d, CommonUsages.secondaryButton))                // B, Y
+            {
+                f.swing = Mathf.Max(f.swing, 0.5f);
+                f.fold = Mathf.Max(f.fold, 1f);
+            }
+            if (Digital(d, CommonUsages.primary2DAxisClick))             // the stick pushed in
+            {
+                f.swing = Mathf.Max(f.swing, 1f);
+                f.fold = Mathf.Max(f.fold, 0.6f);
+            }
+            if (f.swing <= 0f && f.fold <= 0f)
+            {
+                // nothing pressed: a thumb on a button or the stick moves a little
+                if (Digital(d, CommonUsages.primaryTouch))
+                {
+                    f.swing = 0.45f;
+                    f.fold = 0.05f;
+                }
+                else if (Digital(d, CommonUsages.secondaryTouch))
+                {
+                    f.swing = 0.3f;
+                    f.fold = 0.45f;
+                }
+                else if (Digital(d, CommonUsages.primary2DAxisTouch))
+                {
+                    Vector2 stick;
+                    float push = d.TryGetFeatureValue(CommonUsages.primary2DAxis, out stick) ? Mathf.Clamp01(stick.magnitude) : 0f;
+                    f.swing = 0.4f + 0.2f * push;
+                    f.fold = 0.25f;
+                }
+            }
+            return f;
+        }
+
+        static int dropFrame = -1;
+
+        // lets go of whatever the hand holds this frame, as if the drop button had been pressed
+        public static void RequestDrop()
+        {
+            dropFrame = Time.frameCount;
+        }
+
         // any "select" input, used by the start screen
         public static bool SelectPressed(bool right)
         {
@@ -347,7 +440,7 @@ namespace GTM
         // clicking RESUME with A must not also "use" whatever the hand happens to point at in the house.
         public static bool Suppressed
         {
-            get { return swallowing || GTMCharacterStage.IsOpen; }
+            get { return swallowing || GTMCharacterStage.IsOpen || GTMHandPanel.IsShown; }
         }
 
         // a click on a screen is about to close it: the game does not get that press
@@ -372,7 +465,7 @@ namespace GTM
                 case KeyCode.R:          // hide, sleep, get in the car
                     return Test(mode, Btn.X) || Test(mode, Btn.Y);
                 case KeyCode.Space:      // drop what is in the hand
-                    return Test(mode, Btn.B);
+                    return Test(mode, Btn.B) || (mode == Down && dropFrame == Time.frameCount);
                 case KeyCode.W:          // car forward
                     return Test(mode, Btn.StickUp);
                 case KeyCode.S:          // car reverse

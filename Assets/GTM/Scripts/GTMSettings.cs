@@ -20,6 +20,34 @@ namespace GTM
             get { return Night ? 1 : 3; }
         }
 
+        // ------------------------------------------------------------ the player's name (shown to friends in a room)
+        const string NameKey = "GTM.Name";
+
+        // Capitals, digits, _ and -, up to GTMPoseCodec.MaxName characters. Made up the first time (PLAYER and a number).
+        public static string PlayerName
+        {
+            get
+            {
+                string n = GTMPoseCodec.Clean(PlayerPrefs.GetString(NameKey, ""));
+                if (n.Length == 0)
+                {
+                    n = "PLAYER" + Random.Range(100, 1000);
+                    PlayerPrefs.SetString(NameKey, n);
+                    PlayerPrefs.Save();
+                }
+                return n;
+            }
+            set
+            {
+                string n = GTMPoseCodec.Clean(value);
+                if (n.Length > 0)
+                {
+                    PlayerPrefs.SetString(NameKey, n);
+                    PlayerPrefs.Save();
+                }
+            }
+        }
+
         // ------------------------------------------------------------ game mode (the settings room)
         public const int ModeClassic = 0;
         public const int ModeEndless = 1;
@@ -136,7 +164,7 @@ namespace GTM
 
         // ------------------------------------------------------------ the terms
         // Bump this when the terms or the privacy text change and everyone is asked again.
-        public const int TermsVersion = 1;
+        public const int TermsVersion = 2;
         const string TermsKey = "GTM.Terms";
 
         public static bool TermsAccepted
@@ -205,11 +233,16 @@ namespace GTM
             public float radius;      // body collider radius
             public float jumpCap;     // fastest launch, metres a second
             public float jumpMul;     // how much of the hand's speed a push turns into
+            public float topSpeed;    // fastest the hands can pull the body along, metres a second
         }
 
+        // A player is a little slower than the Gorilla Tag package makes them (it launches at up to 6.5 m/s, and
+        // the hands pull as fast as the arms swing), so that Granny can catch someone who just runs. The game's
+        // Granny runs at 1.4 to 3.2 metres a second (her speeds are 3 to 7 house units, which are 2.2 to the metre).
+        // These three numbers are all that sets how fast a player can go.
         public static Body CurrentBody
         {
-            get { return new Body { head = 0.16f, radius = 0.18f, jumpCap = 6.5f, jumpMul = 1.05f }; }
+            get { return new Body { head = 0.16f, radius = 0.18f, jumpCap = 3.8f, jumpMul = 0.85f, topSpeed = 4.2f }; }
         }
     }
 }

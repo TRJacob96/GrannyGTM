@@ -148,7 +148,7 @@ namespace GTM
             if (!shrunk)
             {
                 shrunk = true;
-                QualitySettings.masterTextureLimit = Mathf.Max(QualitySettings.masterTextureLimit, 1);
+                GTMQuality.MemoryShort();
             }
             Resources.UnloadUnusedAssets();
             GC.Collect();
@@ -215,7 +215,12 @@ namespace GTM
             string scene = SceneManager.GetActiveScene().name;
             if (scene == "Scene" || scene == "EndScene")
             {
-                GTMCharacterStage.OpenPause();
+                // a small panel over the left hand; the old pause screen only when the panel cannot be carried (the
+                // wake up, being caught, a cutscene) or could not be built
+                if (!GTMRig.ToggleHandPanel())
+                {
+                    GTMCharacterStage.OpenPause();
+                }
             }
         }
     }

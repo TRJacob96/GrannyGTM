@@ -47,11 +47,37 @@ namespace GTM
 
         static GTMQuestBuild()
         {
+            // at once, so it is in place before any build starts (a build that is already running does not redo the
+            // pictures it has imported)
+            UseAstc();
             EditorApplication.delayCall += RunSetup;
+        }
+
+        // Unity's default on Android is ETC2, which keeps every picture that has an alpha channel at 8 bits a pixel
+        // (all of this project's 489 do). ASTC 6x6 (what "compressed, normal quality" means for ASTC) is 3.6 bits a
+        // pixel, about 45 percent of the memory for pictures just as sharp, and it is what the Quest's chip is
+        // made for. The house at up to 2048 pixels is about 810 MB of ETC2 but about 360 MB of ASTC.
+        // It is left out of SetupAndCheck on purpose: that runs inside the build, and changing how pictures are
+        // stored there would start a re-import in the middle of it.
+        static void UseAstc()
+        {
+            try
+            {
+                if (EditorUserBuildSettings.androidBuildSubtarget != MobileTextureSubtarget.ASTC)
+                {
+                    EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
+                    Debug.Log("GTM: Android texture compression is now ASTC.");
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("GTM: could not switch the textures to ASTC, they stay in the default format (more memory): " + e.Message);
+            }
         }
 
         static void RunSetup()
         {
+            UseAstc();
             string problem = SetupAndCheck();
             if (problem != null)
             {
@@ -62,6 +88,7 @@ namespace GTM
         // Unity Build Automation: this can be set as the pre-export method, but it is not needed
         public static void PreExport()
         {
+            UseAstc();
             string problem = SetupAndCheck();
             if (problem != null)
             {
@@ -72,6 +99,7 @@ namespace GTM
         [MenuItem("GTM/1 Set up for Quest")]
         public static void Setup()
         {
+            UseAstc();
             string problem = SetupAndCheck();
             Debug.Log(problem == null ? "GTM: Quest VR setup is done." : "GTM: " + problem);
         }
@@ -79,6 +107,7 @@ namespace GTM
         [MenuItem("GTM/2 Build Quest APK")]
         public static void Build()
         {
+            UseAstc();
             string problem = SetupAndCheck();
             if (problem != null)
             {
@@ -99,8 +128,11 @@ namespace GTM
             PlayerSettings.SetApplicationIdentifier(Group, PackageId);
             PlayerSettings.productName = "Granny GTM";
             PlayerSettings.companyName = "JKDHorrorJacob";
-            PlayerSettings.Android.bundleVersionCode = 8;
+            PlayerSettings.Android.bundleVersionCode = 9;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
+            // rooms talk to a public message server over a plain socket, which the build would not notice by itself:
+            // without this the INTERNET permission is missing and joining a room can never work
+            PlayerSettings.Android.forceInternetPermission = true;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new GraphicsDeviceType[] { GraphicsDeviceType.OpenGLES3 });
 

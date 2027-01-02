@@ -66,6 +66,30 @@ namespace GTM
             return t;
         }
 
+        // The menus are a scale of greys, dark to light. A colour is turned into the grey of the same brightness,
+        // stretched between a deep grey and a pale one, so panels, glows and chosen-or-not states keep their contrast
+        // with no colour in them. The transparency is kept.
+        public static Color Grey(Color c)
+        {
+            float l = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+            float g = Mathf.Lerp(0.10f, 0.92f, Mathf.Pow(Mathf.Clamp01(l), 0.85f));
+            return new Color(g, g, g, c.a);
+        }
+
+        // true when a colour has a tint to it (white and the greys have none)
+        public static bool Tinted(Color c)
+        {
+            float hi = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            float lo = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+            return hi - lo > 0.06f;
+        }
+
+        // a colour for a menu: coloured ones turn grey, whites and greys stay as they are
+        public static Color Menu(Color c)
+        {
+            return Tinted(c) ? Grey(c) : c;
+        }
+
         public static Material Flat(Texture2D tex, Color tint, int queue)
         {
             Material m = new Material(Shader.Find("Sprites/Default"));

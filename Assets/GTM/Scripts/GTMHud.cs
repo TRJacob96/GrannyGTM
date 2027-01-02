@@ -43,6 +43,9 @@ namespace GTM
 
         public int Count { get { return panels.Count; } }
 
+        // the hand panel is drawn by this camera too: while it is open the camera runs even with no message showing
+        public bool Force;
+
         public void Create(Transform parent, Transform player)
         {
             // the camera sits under a parent that carries the scale of the house: a headset takes the eye distance
@@ -210,7 +213,7 @@ namespace GTM
                 nextContent = Time.unscaledTime + 0.25f;
                 content = HasContent();
             }
-            cam.enabled = visible && content;
+            cam.enabled = visible && (content || Force);
             float S = GTMWorld.Scale;
             cam.transform.SetPositionAndRotation(headWorld, headRot);
             if (!cam.enabled)

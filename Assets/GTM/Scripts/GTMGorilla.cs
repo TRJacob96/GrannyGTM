@@ -18,8 +18,10 @@ namespace GTM
     //    floor that is fixed in the room, so crouching, bending and standing up move the head one to one
     //  - the hands are exactly where the real hands are; the whole rig is scaled up to the size of the house
     //    (GTMWorld.Scale), and the virtual floor is a little above the real one, so a small bend reaches it
-    //  - walls and ceilings are slippery: a hand is stopped by them (it never goes through) but nothing grips,
-    //    so you cannot climb a wall to get away from Granny. Only floors, and things you can stand on, grip.
+    //  - a wall grips a little: pushing straight off it works like anywhere else, but a pull along it only moves the
+    //    body by a small share (the hand slides the rest), so a wall can be pushed off and held for a moment and
+    //    still cannot be climbed to get away from Granny. Ceilings never grip. A hand never goes through anything.
+    //  - the hands can only pull the body so fast (moveLimit), so a player is a little slower than in the package
     //  - a "hold" (a bear trap) keeps the head inside a small circle and takes away the launch
     //  - guards against NaN, a zero time step and controllers that blink in and out of tracking
     //
@@ -46,7 +48,12 @@ namespace GTM
         public float headRadius = 0.16f;      // real metres, like everything the headset sees
         public float bodyRadius = 0.18f;
         public float floorLocal;              // the virtual floor, in the headset's space (metres): the capsule stands on it
-        public float slipperyBelow = 0.55f;   // a surface whose normal points up less than this is a wall: no grip
+        public float slipperyBelow = 0.55f;   // a surface whose normal points up less than this is a wall: little grip
+        public float ceilingBelow = -0.3f;    // a surface facing down more than this is a ceiling: no grip at all
+        public float wallGrip = 0.5f;         // share of a pull along a wall (sideways) that moves the body
+        public float wallClimb = 0.1f;        // share of a pull that would lift the body up a wall
+        public float wallFall = 0.6f;         // share of a pull that would lower the body down a wall
+        public float moveLimit = 100f;        // fastest the hands can pull the body, real metres a second
         public int layer = 3;                 // an unused layer: Granny's eyes and rays do not look for it
 
         public bool wasLeftHandTouching;
@@ -55,6 +62,9 @@ namespace GTM
         // called when a hand lands on something (true = right hand): used for the buzz in the controller
         public Action<bool> onHandHit;
 
+        // called when a fall ends, with how fast the body was going down (real metres a second)
+        public Action<float> onLanded;
+
         // ---------------------------------------------------------------- objects
         Rigidbody body;
         Transform rootT, headT, bodyT, leftHandT, rightHandT, leftFollower, rightFollower;
@@ -62,8 +72,12 @@ namespace GTM
         CapsuleCollider bodyCollider;
         Transform proxy;
 
-        // slippery surfaces: set by the last cast
+        // slippery surfaces: set by the last cast (ceilings, and everything while stunned, never grip; walls grip a little)
         bool lastCastSlippery;
+        bool lastCastWall;
+        float peakFall;
+        float stunUntil;
+        const float FallNotice = 3f;          // landings slower than this (real metres a second) are not reported
         Vector3 lastCastNormal = Vector3.up;
 
         // being held (caught in a trap)
@@ -101,6 +115,8 @@ namespace GTM
         public Vector3 Velocity { get { return body != null && !body.isKinematic ? body.velocity : Vector3.zero; } }
         public bool IsGrounded { get { return wasLeftHandTouching || wasRightHandTouching; } }
         public bool Holding { get { return holding; } }
+        // knocked down: the hands grip nothing for a moment
+        public bool Stunned { get { return Time.unscaledTime < stunUntil; } }
         // the floor under the head, in the world
         public float FloorWorldY { get { return rootT.position.y + floorLocal * worldScale; } }
         // how far the head is above that floor, in the world
@@ -166,12 +182,13 @@ namespace GTM
         }
 
         // Applies a body size (real metres).
-        public void Configure(float head, float bodyRad, float jumpCap, float jumpMul)
+        public void Configure(float head, float bodyRad, float jumpCap, float jumpMul, float topSpeed)
         {
             headRadius = head;
             bodyRadius = bodyRad;
             maxJumpSpeed = jumpCap;
             jumpMultiplier = jumpMul;
+            moveLimit = topSpeed;
             if (headCollider != null)
             {
                 headCollider.radius = headRadius;
@@ -194,6 +211,12 @@ namespace GTM
             holding = on;
             holdCenter = center;
             holdRadius = Mathf.Max(0.1f, radiusMetres);
+        }
+
+        // Knocked down (a hard landing): for a moment no hand grips anything, so there is nothing to push off.
+        public void Stun(float seconds)
+        {
+            stunUntil = Mathf.Max(stunUntil, Time.unscaledTime + seconds);
         }
 
         public void Destroy()
@@ -243,6 +266,7 @@ namespace GTM
                 return;
             }
             frozen = freeze;
+            peakFall = 0f;
             if (freeze)
             {
                 if (!body.isKinematic)
@@ -323,6 +347,7 @@ namespace GTM
             velocityIndex = 0;
             currentVelocity = Vector3.zero;
             denormalizedVelocityAverage = Vector3.zero;
+            peakFall = 0f;
             lastPosition = rootT.position;
             SyncBody();
             lastHeadPosition = headT.position;
@@ -465,6 +490,8 @@ namespace GTM
             Vector3 rigidBodyMovement = Vector3.zero;
             Vector3 firstIterationLeftHand = Vector3.zero;
             Vector3 firstIterationRightHand = Vector3.zero;
+            Vector3 slipLeft = Vector3.zero;      // what a wall (or the speed limit) did not let the body follow:
+            Vector3 slipRight = Vector3.zero;     // the planted hand slides by that much instead
             RaycastHit hitInfo;
 
             // everything the package measures in metres is measured in house units here
@@ -473,6 +500,7 @@ namespace GTM
             float headR = headRadius * S;
 
             SyncBody();
+            WatchFall(S);
 
             //left hand
 
@@ -489,6 +517,10 @@ namespace GTM
                 else
                 {
                     firstIterationLeftHand = finalPosition - CurrentLeftHandPosition();
+                }
+                if (lastCastWall)
+                {
+                    firstIterationLeftHand = WallPull(firstIterationLeftHand, lastCastNormal, out slipLeft);
                 }
                 body.velocity = Vector3.zero;
 
@@ -509,6 +541,10 @@ namespace GTM
                 {
                     firstIterationRightHand = finalPosition - CurrentRightHandPosition();
                 }
+                if (lastCastWall)
+                {
+                    firstIterationRightHand = WallPull(firstIterationRightHand, lastCastNormal, out slipRight);
+                }
 
                 body.velocity = Vector3.zero;
 
@@ -525,6 +561,24 @@ namespace GTM
             else
             {
                 rigidBodyMovement = firstIterationLeftHand + firstIterationRightHand;
+            }
+
+            // the hands can only pull the body so fast; a hand slides by what the body did not follow, so nothing
+            // springs back afterwards
+            float pullCap = moveLimit * S * dt;
+            if (rigidBodyMovement.sqrMagnitude > pullCap * pullCap)
+            {
+                Vector3 capped = rigidBodyMovement.normalized * pullCap;
+                Vector3 extra = rigidBodyMovement - capped;
+                if (leftHandColliding)
+                {
+                    slipLeft += extra;
+                }
+                if (rightHandColliding)
+                {
+                    slipRight += extra;
+                }
+                rigidBodyMovement = capped;
             }
 
             //check valid head movement
@@ -571,6 +625,9 @@ namespace GTM
             }
 
             lastHeadPosition = headT.position;
+
+            lastLeftHandPosition -= slipLeft;
+            lastRightHandPosition -= slipRight;
 
             //do final left hand position
 
@@ -680,7 +737,8 @@ namespace GTM
             {
                 // what kind of surface the hand met first: a steep one (a wall, a ceiling) is slippery
                 lastCastNormal = hitInfo.normal;
-                lastCastSlippery = hitInfo.normal.y < slipperyBelow;
+                lastCastWall = hitInfo.normal.y < slipperyBelow;
+                lastCastSlippery = hitInfo.normal.y < ceilingBelow || Stunned;
 
                 //if we hit a surface, do a bit of a slide. this makes it so if you grab with two hands you don't stick 100%, and if you're pushing along a surface while braced with your head, your hand will slide a bit
 
@@ -710,13 +768,15 @@ namespace GTM
             else if (CollisionsSphereCast(startPosition, sphereRadius * precision * 0.66f, movementVector.normalized * (movementVector.magnitude + sphereRadius * precision * 0.34f), precision * 0.66f, out endPosition, out hitInfo))
             {
                 lastCastNormal = hitInfo.normal;
-                lastCastSlippery = hitInfo.normal.y < slipperyBelow;
+                lastCastWall = hitInfo.normal.y < slipperyBelow;
+                lastCastSlippery = hitInfo.normal.y < ceilingBelow || Stunned;
                 endPosition = startPosition;
                 return true;
             }
             else
             {
                 lastCastSlippery = false;
+                lastCastWall = false;
                 endPosition = Vector3.zero;
                 return false;
             }
@@ -760,6 +820,55 @@ namespace GTM
             {
                 finalPosition = Vector3.zero;
                 return false;
+            }
+        }
+
+        // A hand planted on a wall. "pull" is how far the body would have to move to keep the hand where it is.
+        // Straight off the wall (a push) is given in full. Along the wall only a share is given: a little of a
+        // sideways pull, very little of a pull that lifts the body, more of one that lowers it. What is not given
+        // is returned as "slip", and the hand slides along the wall by that much.
+        Vector3 WallPull(Vector3 pull, Vector3 normal, out Vector3 slip)
+        {
+            Vector3 away = normal * Vector3.Dot(pull, normal);
+            Vector3 along = pull - away;
+            Vector3 up = Vector3.ProjectOnPlane(Vector3.up, normal);
+            Vector3 given = away;
+            if (up.sqrMagnitude > 0.0001f)
+            {
+                up.Normalize();
+                float vertical = Vector3.Dot(along, up);
+                Vector3 sideways = along - up * vertical;
+                given += sideways * wallGrip + up * (vertical * (vertical > 0f ? wallClimb : wallFall));
+            }
+            else
+            {
+                given += along * wallGrip;
+            }
+            slip = pull - given;
+            if (!Finite(slip))
+            {
+                slip = Vector3.zero;
+            }
+            return given;
+        }
+
+        // A fall ends when the body stops going down (the hands can stop it at once). The fastest it went down on
+        // the way is how hard it lands.
+        void WatchFall(float S)
+        {
+            float v = body.velocity.y / S;
+            if (v < -0.5f)
+            {
+                peakFall = Mathf.Max(peakFall, -v);
+            }
+            else if (peakFall > 0f)
+            {
+                float speed = peakFall;
+                peakFall = 0f;
+                if (speed >= FallNotice && onLanded != null)
+                {
+                    onLanded(speed);
+                }
             }
         }
 

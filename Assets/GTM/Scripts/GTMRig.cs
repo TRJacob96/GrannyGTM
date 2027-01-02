@@ -39,9 +39,16 @@ namespace GTM
         GTMGorilla gorilla;
         GTMInteract interact;
         GTMHud hud;
+        GTMHandPanel panel;               // the menu in the left hand
+        GTMRemotePlayers friends;         // the other players of the room
+        readonly GTMPoseData mine = new GTMPoseData();
         readonly GTMDeath death = new GTMDeath();
         readonly GTMTraps traps = new GTMTraps();
         readonly GTMModes modes = new GTMModes();
+        readonly GTMFall fall = new GTMFall();
+        bool fallDead;               // a fall killed the player: the game is taking them to the next day
+        float fallDeadSince;
+        const float FallDeathTimeout = 20f;
         GTMDayScreen dayScreen;
         float nextDays;
         bool deathFrozen;
@@ -109,6 +116,112 @@ namespace GTM
             }
         }
 
+        // The left menu button: the panel in the hand opens, or closes. False when the game is in a state the panel
+        // cannot be carried in (the wake up, being caught, a cutscene) or the panel could not be built: the caller
+        // then uses the old pause screen.
+        public static bool ToggleHandPanel()
+        {
+            GTMRig r = instance;
+            return r != null && r.TogglePanel();
+        }
+
+        bool TogglePanel()
+        {
+            if (panel == null)
+            {
+                return false;
+            }
+            if (panel.IsOpen)
+            {
+                panel.Close();
+                return true;
+            }
+            if (!CanCarryPanel())
+            {
+                return false;
+            }
+            panel.avatar = avatar;
+            return panel.Open();
+        }
+
+        // the panel floats over the left hand: that needs the body to be there and nothing to have taken the view
+        bool CanCarryPanel()
+        {
+            return started && attached && active && !intro && !waking && !deathFrozen && !death.Locked && !fallDead
+                && !GTMCharacterStage.IsOpen && hud != null && gorilla != null && leftTarget != null;
+        }
+
+        // the panel stops the game (alone in the house) or just stops the body
+        void OnPanelFreeze(bool freeze)
+        {
+            if (gorilla == null)
+            {
+                return;
+            }
+            if (freeze)
+            {
+                gorilla.SetFrozen(true);
+            }
+            else if (!deathFrozen && !death.Locked && !fallDead)
+            {
+                gorilla.SetFrozen(false);
+            }
+        }
+
+        // a room code typed on the computer in the settings room is joined once the house is there
+        void JoinSavedRoom()
+        {
+            try
+            {
+                string error;
+                if (GTMNet.Pending.Length > 0 && !GTMNet.InRoom && !GTMNet.JoinPending(out error))
+                {
+                    Debug.LogWarning("GTM: could not join the saved room: " + error);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("GTM: could not join the saved room: " + e.Message);
+            }
+        }
+
+        // tells the room where the head and hands are (the room throttles it to a few times a second)
+        void PublishPose()
+        {
+            if (!GTMNet.DueToSend)
+            {
+                return;
+            }
+            GTMPoseData d = mine;
+            d.name = GTMSettings.PlayerName;
+            d.colour = GTMCharacters.SelectedColor;
+            Fill(d.head, gorilla.HeadWorld, gorilla.HeadRotation);
+            Fill(d.left, gorilla.LeftHand, gorilla.LeftHandRotation);
+            Fill(d.right, gorilla.RightHand, gorilla.RightHandRotation);
+            GTMInput.Fingers l = GTMInput.FingersOf(false);
+            GTMInput.Fingers r = GTMInput.FingersOf(true);
+            d.left[7] = l.swing;
+            d.left[8] = l.fold;
+            d.left[9] = l.index;
+            d.left[10] = l.other;
+            d.right[7] = r.swing;
+            d.right[8] = r.fold;
+            d.right[9] = r.index;
+            d.right[10] = r.other;
+            GTMNet.Publish(d);
+        }
+
+        static void Fill(float[] to, Vector3 p, Quaternion q)
+        {
+            to[0] = p.x;
+            to[1] = p.y;
+            to[2] = p.z;
+            to[3] = q.x;
+            to[4] = q.y;
+            to[5] = q.z;
+            to[6] = q.w;
+        }
+
         void OnEnable()
         {
             Application.onBeforeRender += BeforeRender;
@@ -128,6 +241,11 @@ namespace GTM
             if (instance == this)
             {
                 instance = null;
+            }
+            if (panel != null)
+            {
+                panel.Dispose();
+                panel = null;
             }
             others.SetBlackout(false);
             others.Restore();
@@ -190,6 +308,11 @@ namespace GTM
                 started = true;
                 Begin();
             }
+            GTMNet.Tick();
+            if (panel != null && panel.IsOpen && !CanCarryPanel())
+            {
+                panel.Close();
+            }
             if (GTMCharacterStage.IsOpen)
             {
                 interact.Hide();
@@ -202,7 +325,7 @@ namespace GTM
                 // and the time spent there does not count towards any of the timeouts
                 stageWasOpen = false;
                 settle = true;
-                GTMPerformance.Foveation(3);
+                GTMPerformance.Foveation(GTMQuality.FoveationLevel);
                 float total = GTMPause.Total;
                 float gap = total - seenPause;
                 seenPause = total;
@@ -260,11 +383,12 @@ namespace GTM
                 else
                 {
                     // the game switched the player off: hiding, the car, or being put to bed after a catch
-                    bool caught = deathFrozen || death.Locked;
+                    bool caught = deathFrozen || death.Locked || fallDead;
                     gorilla.SetFrozen(true);
                     death.Forget();
                     traps.Forget(gorilla);
                     deathFrozen = false;
+                    fallDead = false;
                     if (caught && introduced)
                     {
                         BeginWake();
@@ -273,6 +397,10 @@ namespace GTM
             }
             if (!active)
             {
+                if (panel != null && panel.IsOpen)
+                {
+                    panel.Close();
+                }
                 if (waking && Time.unscaledTime - wakeStart > WakeTimeout)
                 {
                     EndWake();
@@ -331,7 +459,20 @@ namespace GTM
                         deathFrozen = false;
                         gorilla.SetFrozen(false);
                     }
-                    gorilla.Tick(Time.deltaTime);
+                    if (!GTMPause.Paused)
+                    {
+                        fall.Watch(controller);
+                    }
+                    if (fallDead && Time.unscaledTime - fallDeadSince > FallDeathTimeout)
+                    {
+                        // the game never took the player to bed: carry on
+                        fallDead = false;
+                        gorilla.SetFrozen(false);
+                    }
+                    if (!fallDead)
+                    {
+                        gorilla.Tick(Time.deltaTime);
+                    }
                     SafetyNet();
                     traps.Step(gorilla, capsule);
                 }
@@ -356,10 +497,27 @@ namespace GTM
 
             try
             {
+                if (panel != null && panel.IsOpen)
+                {
+                    panel.Tick(haveRight, gorilla.RightHand, gorilla.RightHandRotation);
+                }
+                PublishPose();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+
+            try
+            {
                 Vector3 trapPoint;
                 bool onTrap = traps.StuckPoint(out trapPoint);
                 interact.SetAssist(onTrap, trapPoint);
                 interact.Tick(haveLeft, gorilla.LeftHand, gorilla.LeftHandRotation, haveRight, gorilla.RightHand, gorilla.RightHandRotation, cam.transform, true);
+                if (avatar != null)
+                {
+                    avatar.SetHolding(interact.Holding && !interact.HoldRight, interact.Holding && interact.HoldRight);
+                }
                 HudClick();
             }
             catch (Exception e)
@@ -401,6 +559,14 @@ namespace GTM
                 }
                 others.Apply(lastHeadPos, lastHeadRot);
                 PlaceHud(play);
+                if (play && panel != null && panel.IsOpen)
+                {
+                    panel.Follow(gorilla.HeadWorld, gorilla.HeadRotation, leftTarget, Time.unscaledDeltaTime);
+                }
+                if (friends != null && play)
+                {
+                    friends.SetViewer(gorilla.HeadWorld);
+                }
             }
             catch (Exception e)
             {
@@ -444,7 +610,7 @@ namespace GTM
 
         void HudClick()
         {
-            if (hud == null || interact == null)
+            if (hud == null || interact == null || GTMHandPanel.IsShown)
             {
                 return;
             }
@@ -525,16 +691,21 @@ namespace GTM
         void Begin()
         {
             GTMLight.ApplyScene();
-            GTMPerformance.Foveation(3);
+            GTMPerformance.Foveation(GTMQuality.FoveationLevel);
 
             gorilla = new GTMGorilla();
             gorilla.Create(transform);
             gorilla.onHandHit = delegate(bool right) { GTMInput.Buzz(right, 0.35f, 0.04f); };
+            gorilla.onLanded = OnLanded;
             interact = new GTMInteract();
             interact.Create(transform);
             hud = new GTMHud();
             hud.Create(transform, null);
             dayScreen = GTMDayScreen.Create(transform);
+            panel = new GTMHandPanel(hud);
+            panel.onFreeze = OnPanelFreeze;
+            friends = GTMRemotePlayers.Create(transform);
+            JoinSavedRoom();
 
             TryAttach();
             others.Poll(true);
@@ -598,6 +769,27 @@ namespace GTM
             {
                 GTMPause.SetScale(1f);
                 changedTime = false;
+            }
+        }
+
+        // a fall has ended (GTMGorilla measured how hard): see GTMFall for what it does
+        void OnLanded(float speed)
+        {
+            if (!active || intro || waking || deathFrozen || death.Locked || fallDead || gorilla.Holding)
+            {
+                return;
+            }
+            GTMFall.Result result = fall.Landed(speed, controller, gorilla, fade);
+            if (result == GTMFall.Result.Kill)
+            {
+                fallDead = true;
+                fallDeadSince = Time.unscaledTime;
+                gorilla.SetFrozen(true);
+                traps.Forget(gorilla);
+            }
+            else if (result == GTMFall.Result.Sting && toast != null)
+            {
+                toast.Show("Ouch! That was a long way down.\nMind the drops: from the top floor it would kill you.", 3.5f);
             }
         }
 
@@ -701,6 +893,7 @@ namespace GTM
                 avatar.headTarget = cam.transform;
                 avatar.leftTarget = leftTarget;
                 avatar.rightTarget = rightTarget;
+                avatar.localFingers = true;
                 avatar.SetHeadVisible(false);
                 avatar.gameObject.SetActive(false);
             }
@@ -718,7 +911,7 @@ namespace GTM
         void ApplyBody()
         {
             GTMSettings.Body b = GTMSettings.CurrentBody;
-            gorilla.Configure(b.head, b.radius, b.jumpCap, b.jumpMul);
+            gorilla.Configure(b.head, b.radius, b.jumpCap, b.jumpMul, b.topSpeed);
             if (avatar != null)
             {
                 avatar.size = GTMWorld.Scale;
@@ -741,6 +934,7 @@ namespace GTM
         // the first time the player shows up (and every time the game puts them back after a hiding spot)
         void OnAppeared()
         {
+            fallDead = false;
             if (intro)
             {
                 EndIntro();

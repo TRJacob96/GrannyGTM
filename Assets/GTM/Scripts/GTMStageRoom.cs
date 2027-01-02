@@ -48,7 +48,7 @@ namespace GTM
         GTMLabel codeMessage;
         string code = "";
         const int CodeLength = 10;
-        const string StartMessage = "Type a code and press ENTER.\nSecret codes unlock things. Codes for friends' rooms need multiplayer.";
+        const string StartMessage = "Type a code and press ENTER.\nSecret codes unlock things. Any other code is a room for friends.";
 
         // ---------------------------------------------------------------- building
 
@@ -82,10 +82,12 @@ namespace GTM
 
         static Texture2D Gradient(Color top, Color bottom)
         {
+            top = GTMUI.Menu(top);
+            bottom = GTMUI.Menu(bottom);
             return GTMUI.RoundedRect(4, 64, 0, top, bottom, top, 0);
         }
 
-        // dark floor tiles with glowing lines, with mip maps so the lines stay steady in the distance
+        // dark grey floor tiles with pale lines, with mip maps so the lines stay steady in the distance
         static Texture2D GridTexture(int size, int cells)
         {
             Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, true);
@@ -93,9 +95,9 @@ namespace GTM
             t.filterMode = FilterMode.Trilinear;
             t.anisoLevel = 4;
             Color[] px = new Color[size * size];
-            Color a = new Color(0.14f, 0.07f, 0.32f, 1f);
-            Color b = new Color(0.19f, 0.1f, 0.4f, 1f);
-            Color line = new Color(0.6f, 0.45f, 1f, 1f);
+            Color a = new Color(0.13f, 0.13f, 0.14f, 1f);
+            Color b = new Color(0.18f, 0.18f, 0.19f, 1f);
+            Color line = new Color(0.62f, 0.62f, 0.64f, 1f);
             int cell = size / cells;
             for (int y = 0; y < size; y++)
             {
@@ -277,8 +279,8 @@ namespace GTM
                 { "CAR", "Thumbstick forward or back" },
                 { "PAUSE", "Menu button on the left controller" }
             };
-            Color keyColour = new Color(1f, 0.88f, 0.3f);
-            Color textColour = new Color(0.97f, 0.96f, 1f);
+            Color keyColour = new Color(0.95f, 0.95f, 0.95f);
+            Color textColour = new Color(0.78f, 0.78f, 0.78f);
             for (int i = 0; i < lines.GetLength(0); i++)
             {
                 float y = 0.62f - i * 0.158f;
@@ -286,7 +288,7 @@ namespace GTM
                 PlainText(t, lines[i, 1], new Vector3(-0.5f, y, -0.02f), 0.066f, textColour, TextAnchor.MiddleLeft);
             }
             PlainText(t, "Walls and the ceiling are slippery: only floors give you grip.", new Vector3(0f, -0.93f, -0.02f), 0.056f,
-                new Color(0.65f, 0.95f, 1f), TextAnchor.MiddleCenter);
+                new Color(0.85f, 0.85f, 0.85f), TextAnchor.MiddleCenter);
         }
 
         void BuildDoors()
@@ -299,7 +301,7 @@ namespace GTM
             p.idle = 0.008f;
             Label(play, "PLAY", new Vector3(0f, 0.3f, 0f), 0.02f);
             Label(play, "start the game", new Vector3(0f, -0.08f, 0f), 0.0058f);
-            Quad("Knob", play, new Vector3(0.62f, -0.2f, -0.03f), new Vector2(0.14f, 0.14f), GTMUI.Circle(32, new Color(1f, 0.9f, 0.4f), Color.white, 2), Color.white, QLit + 2, false);
+            Quad("Knob", play, new Vector3(0.62f, -0.2f, -0.03f), new Vector2(0.14f, 0.14f), GTMUI.Circle(32, new Color(0.85f, 0.85f, 0.85f), Color.white, 2), Color.white, QLit + 2, false);
 
             Transform back = OnWall("Door back", new Vector3(-1.3f, 1.3f, -RoomHalf + 0.04f), Vector3.back);
             Halo("Back door glow", back, new Vector3(0f, 0f, 0.01f), new Vector2(3.4f, 4f), new Color(0.4f, 0.6f, 1f, 0.42f), QPanel - 10);
@@ -308,7 +310,7 @@ namespace GTM
             b.hoverScale = 1.04f;
             Label(back, "BACK", new Vector3(0f, 0.3f, 0f), 0.02f);
             Label(back, "to the start screen", new Vector3(0f, -0.08f, 0f), 0.0058f);
-            Quad("Knob", back, new Vector3(0.62f, -0.2f, -0.03f), new Vector2(0.14f, 0.14f), GTMUI.Circle(32, new Color(1f, 0.9f, 0.4f), Color.white, 2), Color.white, QLit + 2, false);
+            Quad("Knob", back, new Vector3(0.62f, -0.2f, -0.03f), new Vector2(0.14f, 0.14f), GTMUI.Circle(32, new Color(0.85f, 0.85f, 0.85f), Color.white, 2), Color.white, QLit + 2, false);
         }
 
         // ---------------------------------------------------------------- the computer
@@ -329,7 +331,7 @@ namespace GTM
             Texture2D key = Pill(128, 96, Color.white, new Color(0.78f, 0.82f, 0.98f, 1f), new Color(1f, 1f, 1f, 0.9f), 3);
             string[] rows = { "1234567890", "QWERTYUIOP", "ASDFGHJKL<", "ZXCVBNM" };
             float pitch = 0.29f;
-            Color navy = new Color(0.1f, 0.05f, 0.32f);
+            Color navy = new Color(0.12f, 0.12f, 0.13f);
             for (int r = 0; r < rows.Length; r++)
             {
                 float y = 0.12f - r * 0.27f;
@@ -340,7 +342,7 @@ namespace GTM
                     Vector3 pos = new Vector3(x, y, -0.01f);
                     GTMStageButton b = Button("Key " + c, t, pos, new Vector2(0.25f, 0.23f), key, null, delegate { TypeKey(c); }, false);
                     b.hoverScale = 1.12f;
-                    b.tint = c == '<' ? new Color(1f, 0.7f, 0.35f) : char.IsDigit(c) ? new Color(0.7f, 0.92f, 1f) : Color.white;
+                    b.tint = c == '<' ? new Color(0.72f, 0.72f, 0.72f) : char.IsDigit(c) ? new Color(0.82f, 0.82f, 0.82f) : Color.white;
                     PlainText(t, c.ToString(), new Vector3(x, y, -0.03f), 0.1f, navy, TextAnchor.MiddleCenter);
                 }
             }
@@ -348,7 +350,7 @@ namespace GTM
             float ex = (8f - 4.5f) * pitch;
             GTMStageButton enter = Button("Key ENTER", t, new Vector3(ex, 0.12f - 3 * 0.27f, -0.01f), new Vector2(0.83f, 0.23f), key, null, SubmitCode, false);
             enter.hoverScale = 1.08f;
-            enter.tint = new Color(0.55f, 1f, 0.5f);
+            enter.tint = new Color(0.9f, 0.9f, 0.9f);
             PlainText(t, "ENTER", new Vector3(ex, 0.12f - 3 * 0.27f, -0.03f), 0.085f, navy, TextAnchor.MiddleCenter);
         }
 
@@ -391,7 +393,7 @@ namespace GTM
             }
         }
 
-        // a few secret codes that work by themselves; the room codes for friends need multiplayer, which is not built
+        // a few secret codes that work by themselves; any other code is a room for friends, joined when the house opens
         string RunCode(string entered)
         {
             switch (entered.ToUpperInvariant())
@@ -405,8 +407,17 @@ namespace GTM
                     GTMSettings.ResetChoices();
                     RefreshChoices();
                     return "Everything is back to how it was at the start.";
+                case "LEAVE":
+                    GTMNet.SetPending("");
+                    return "No room is saved now.";
                 default:
-                    return "Nothing happens. Codes for friends' rooms need multiplayer,\nwhich is not built yet.";
+                    string room = GTMRoomCrypto.Normalize(entered);
+                    if (room.Length < 3)
+                    {
+                        return "Nothing happens. A room code has at least 3 letters or numbers.";
+                    }
+                    GTMNet.SetPending(room);
+                    return "Room " + room + " is saved. You join it when the game starts.\nType LEAVE to forget it. In the house, the menu button opens ROOM.";
             }
         }
 
@@ -495,7 +506,7 @@ namespace GTM
                 lobby.worldScale = 1f;               // the room is as big as it looks, not scaled up like the house
                 lobby.Create(transform);
                 GTMSettings.Body b = GTMSettings.CurrentBody;
-                lobby.Configure(b.head, b.radius, b.jumpCap, b.jumpMul);
+                lobby.Configure(b.head, b.radius, b.jumpCap, b.jumpMul, b.topSpeed);
                 lobby.onHandHit = delegate(bool right) { GTMInput.Buzz(right, 0.3f, 0.04f); };
 
                 lobbyHeadTarget = new GameObject("Lobby head").transform;
@@ -511,6 +522,7 @@ namespace GTM
                     lobbyAvatar.headTarget = lobbyHeadTarget;
                     lobbyAvatar.leftTarget = lobbyLeftTarget;
                     lobbyAvatar.rightTarget = lobbyRightTarget;
+                    lobbyAvatar.localFingers = true;
                     lobbyAvatar.SetHeadVisible(false);
                 }
             }

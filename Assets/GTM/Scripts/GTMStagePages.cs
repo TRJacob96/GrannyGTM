@@ -56,7 +56,7 @@ namespace GTM
             }
         }
 
-        // a bar that runs from pink through orange, yellow and green to blue, with round ends
+        // a bar that runs from mid grey to white, with round ends
         Texture2D BarTexture(int w, int h)
         {
             Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false);
@@ -67,7 +67,8 @@ namespace GTM
             for (int x = 0; x < w; x++)
             {
                 float u = (float)x / (w - 1);
-                Color c = Color.HSVToRGB((0.93f + u * 0.6f) % 1f, 0.72f, 1f);
+                float grey = Mathf.Lerp(0.5f, 0.96f, u);
+                Color c = new Color(grey, grey, grey);
                 for (int y = 0; y < h; y++)
                 {
                     float shine = 1f - 0.22f * Mathf.Abs((y + 0.5f) / h * 2f - 1f);
@@ -276,6 +277,7 @@ namespace GTM
             leaving = true;
             holdingPause = false;
             GTMPause.Clear();
+            GTMNet.Leave();              // a room belongs to the house: the start screen has none
             if (laser != null)
             {
                 laser.enabled = false;
@@ -315,6 +317,11 @@ namespace GTM
                 GTMPause.Begin();
                 holdingPause = true;
                 leaving = false;
+                if (!pauseBuilt)
+                {
+                    Build(BuildPause);
+                    pauseBuilt = true;
+                }
                 ShowPage(Page.Pause);
                 yield break;
             }
@@ -362,17 +369,21 @@ namespace GTM
             "By pressing I AGREE you confirm that you have read the warnings above, that you are old enough to play (or have a parent or guardian's permission), and that you play at your own risk.",
             "The game is given to you as it is, with no promise that it will work or be free of mistakes. As far as the law allows, the people who made it are not responsible for any injury, damage or loss that comes from playing it. Please do not use it to bully or harass anyone. These terms can change, and you will be asked to agree again if they change in an important way.",
             "#5. PRIVACY POLICY",
-            "The game itself does not ask for your name, email, phone number, contacts, location or any account. It has no chat, no ads and no purchases. Your choices (difficulty, height, fur colour, extra lock, and that you agreed to these terms) are saved on your headset only.",
+            "The game does not ask for your email, phone number, contacts, location or any account. It has no chat, no voice, no ads and no purchases. Your choices (difficulty, height, fur colour, picture quality, your player name, extra lock, and that you agreed to these terms) are saved on your headset only.",
             "Your Meta Quest and the Unity game engine that runs this game may collect technical and usage information, such as the type of headset, how the game performs and crash reports, under their own privacy policies. We do not control that.",
-            "If online features such as multiplayer or codes are added later, this policy will be updated first and you will be asked to agree again. The game does not knowingly collect anything from children under 13.",
+            "The game does not knowingly collect anything from children under 13. If this policy changes in an important way, you will be asked to agree again.",
+            "#6. ONLINE ROOMS",
+            "Rooms are optional. The game only goes online if you join a room with a code (menu button, ROOM), or save a room code on the computer in the settings room. Then it connects to a free public message server: broker.hivemq.com, broker.emqx.io, test.mosquitto.org or mqtt.eclipseprojects.io. Those servers belong to other companies. They can see your internet address and when you connect, and they have their own policies.",
+            "What is sent to your room, about ten times a second: your player name, your fur colour, and where your head and hands are. It is scrambled (encrypted) with a key made from the room code, and nothing else is sent: no voice, no chat, no pictures. The game does not store any of it.",
+            "Anybody who knows a room code can join that room and see your name and your movements. The code is the only secret, so a short or easy code can be guessed. Share a code only with people you know, do not use a code you use anywhere else, and pick a player name that is not your real name. Nobody can remove anyone from a room: leave it yourself from the menu button, ROOM, LEAVE.",
             "#THAT IS EVERYTHING",
             "If you agree, press I AGREE to start playing. If you do not, press DECLINE and the game will close."
         };
 
         static readonly Color[] HeadingColours =
         {
-            new Color(1f, 0.86f, 0.25f), new Color(0.4f, 0.95f, 1f), new Color(1f, 0.5f, 0.82f),
-            new Color(0.55f, 1f, 0.5f), new Color(1f, 0.62f, 0.25f), new Color(0.75f, 0.6f, 1f)
+            new Color(0.95f, 0.95f, 0.95f), new Color(0.8f, 0.8f, 0.8f), new Color(0.9f, 0.9f, 0.9f),
+            new Color(0.75f, 0.75f, 0.75f), new Color(0.88f, 0.88f, 0.88f), new Color(0.82f, 0.82f, 0.82f)
         };
 
         class TermsLine
@@ -470,7 +481,7 @@ namespace GTM
         {
             GTMStageButton b = Button(up ? "Scroll up" : "Scroll down", parent, pos, new Vector2(0.2f, 0.2f), round, null,
                 delegate { termsScroll += up ? -0.7f : 0.7f; }, false);
-            b.tint = new Color(0.35f, 0.75f, 1f, 1f);
+            b.tint = new Color(0.7f, 0.7f, 0.7f, 1f);
             b.hoverScale = 1.12f;
             Quad("Arrow", b.transform, new Vector3(0f, 0f, -0.001f), new Vector2(0.7f, 0.7f), Triangle(up), Color.white, QLit, false);
             return b;
@@ -757,7 +768,7 @@ namespace GTM
         {
             if (agreeButton != null)
             {
-                agreeButton.tint = atBottom ? Color.white : new Color(0.38f, 0.38f, 0.46f, 1f);
+                agreeButton.tint = atBottom ? Color.white : new Color(0.4f, 0.4f, 0.4f, 1f);
                 agreeButton.idle = atBottom ? 0.02f : 0f;
             }
             if (termsHint != null)
@@ -766,7 +777,7 @@ namespace GTM
             }
             if (scrollHandleMaterial != null)
             {
-                scrollHandleMaterial.color = atBottom ? new Color(0.5f, 1f, 0.5f, 1f) : Color.white;
+                scrollHandleMaterial.color = atBottom ? new Color(0.78f, 0.78f, 0.78f, 1f) : Color.white;
             }
             if (announce && atBottom && pointedWithHand)
             {
