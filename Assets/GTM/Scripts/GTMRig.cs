@@ -614,8 +614,11 @@ namespace GTM
             {
                 return;
             }
+            // the trigger presses the game's buttons; the grip does too when it has nothing else to use
             bool right = interact.AimRight;
-            if (GTMInput.Pressed(right ? Btn.RTrigger : Btn.LTrigger) && hud.Click(interact.AimRay))
+            bool press = GTMInput.Pressed(right ? Btn.RTrigger : Btn.LTrigger)
+                || (GTMInput.NothingToUse && GTMInput.Pressed(right ? Btn.RGrip : Btn.LGrip));
+            if (press && hud.Click(interact.AimRay))
             {
                 GTMInput.Buzz(right, 0.5f, 0.06f);
             }

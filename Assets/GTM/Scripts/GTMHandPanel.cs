@@ -330,7 +330,7 @@ namespace GTM
                 dot.localPosition = new Vector3(local.x, local.y, -0.004f);
             }
 
-            bool press = GTMInput.Pressed(Btn.RTrigger) || GTMInput.Pressed(Btn.A);
+            bool press = GTMInput.SelectPressed(true);          // the trigger, the grip or A
             if (press && under != null && now - openedAt > 0.25f)
             {
                 GTMInput.Buzz(true, 0.4f, 0.03f);

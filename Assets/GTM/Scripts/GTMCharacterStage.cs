@@ -73,7 +73,7 @@ namespace GTM
     // It has pages, one in front of you at a time:
     //   Loading  the key art and a loading bar (when the game starts, and while the house loads)
     //   Terms    the warnings, terms and privacy text, which must be scrolled to the end (the first time only)
-    //   Menu     how hard Granny is, the extra lock, how tall you feel, the colour of the gorilla, PLAY
+    //   Menu     how hard Granny is, the extra lock, the colour of the gorilla, PLAY
     //   Welcome  the story, and CONTINUE
     //   Pause    the game is frozen: RESUME, or back to the start screen (opened by the menu button in the house)
     //   Room     the settings room: a room to walk around in, with the settings on its walls (GTMStageRoom.cs)
@@ -117,7 +117,6 @@ namespace GTM
         GTMStageButton hover;
         readonly List<GTMStageButton> swatches = new List<GTMStageButton>();
         readonly List<GTMStageButton> difficulty = new List<GTMStageButton>();
-        readonly List<GTMStageButton> heights = new List<GTMStageButton>();
         readonly List<Canvas> hiddenCanvases = new List<Canvas>();
         readonly List<Camera> hiddenCameras = new List<Camera>();
         GTMAvatar preview;
@@ -126,7 +125,6 @@ namespace GTM
         GTMStageButton lockButton;
         GTMLabel lockState;
         GTMLabel difficultyNote;
-        GTMLabel heightNote;
         GTMLabel status;
         GTMLabel problem;
         bool driven;
@@ -151,14 +149,6 @@ namespace GTM
             new Color(1.00f, 0.86f, 0.22f),     // Normal
             new Color(1.00f, 0.52f, 0.16f),     // Hard
             new Color(1.00f, 0.22f, 0.30f)      // Extreme
-        };
-
-        static readonly Color[] HeightColours =
-        {
-            new Color(0.30f, 0.58f, 1.00f),     // Tall
-            new Color(0.15f, 0.82f, 0.85f),     // Medium
-            new Color(0.38f, 0.88f, 0.36f),     // Short
-            new Color(1.00f, 0.40f, 0.72f)      // Tiny
         };
 
         public static bool IsOpen
@@ -341,7 +331,7 @@ namespace GTM
         {
             return new Action[]
             {
-                BuildTitle, BuildGorilla, BuildDifficulty, BuildOptions, BuildHeight, BuildPlayButton, BuildStatus,
+                BuildTitle, BuildGorilla, BuildDifficulty, BuildOptions, BuildPlayButton, BuildStatus,
                 BuildWelcome, BuildTerms
             };
         }
@@ -778,33 +768,6 @@ namespace GTM
             return GTMSettings.ExtraLock ? "ON" : "OFF";
         }
 
-        // how tall you feel: the higher the floor, the less you have to bend to touch it
-        void BuildHeight()
-        {
-            buildRoot = roots[(int)Page.Menu];
-            Transform t = Anchor("Height", 0f, 1.3f);
-            Halo("Height glow", t, new Vector3(0f, 0f, 0.01f), new Vector2(3.3f, 1.4f), new Color(1f, 0.75f, 0.2f, 0.4f), QPanel - 10);
-            Quad("Height panel", t, Vector3.zero, new Vector2(2.05f, 0.76f),
-                Panel(410, 152, 50, new Color(1f, 0.82f, 0.22f, 0.97f), new Color(0.98f, 0.48f, 0.16f, 0.97f), White), Color.white, QPanel, false);
-            Label(t, "HOW TALL DO YOU FEEL?", new Vector3(0f, 0.27f, 0f), 0.0066f);
-
-            int selected = GTMSettings.Height;
-            for (int i = 0; i < GTMSettings.HeightNames.Length; i++)
-            {
-                int captured = i;
-                Color c = HeightColours[i];
-                Texture2D normal = Pill(256, 88, Deep(c), Bright(Deep(c), 0.7f), new Color(1f, 1f, 1f, 0.35f), 3);
-                Texture2D chosen = Pill(256, 88, c, Bright(c, 0.72f), Color.white, 5);
-                Vector3 pos = new Vector3(-0.72f + i * 0.48f, -0.01f, -0.01f);
-                GTMStageButton b = Button("Height " + GTMSettings.HeightNames[i], t, pos, new Vector2(0.44f, 0.2f), normal, chosen, delegate { PickHeight(captured); }, i == selected);
-                b.hoverScale = 1.08f;
-                b.choice = i;
-                heights.Add(b);
-                Label(t, GTMSettings.HeightNames[i], pos, 0.0072f);
-            }
-            heightNote = Label(t, GTMSettings.HeightNotes[selected], new Vector3(0f, -0.27f, 0f), 0.0056f);
-        }
-
         void BuildPlayButton()
         {
             buildRoot = roots[(int)Page.Menu];
@@ -871,24 +834,6 @@ namespace GTM
             }
             difficultyNote.Text = GTMSettings.DifficultyNotes[index];
             RefreshLock();
-        }
-
-        void PickHeight(int index)
-        {
-            GTMSettings.Height = index;
-            for (int i = 0; i < heights.Count; i++)
-            {
-                heights[i].selected = heights[i].choice == index;
-            }
-            if (heightNote != null)
-            {
-                heightNote.Text = GTMSettings.HeightNotes[index];
-            }
-            if (roomHeightNote != null)
-            {
-                roomHeightNote.Text = GTMSettings.HeightNotes[index];
-            }
-            HeightChanged();
         }
 
         void ToggleLock()
@@ -1164,12 +1109,12 @@ namespace GTM
             get { return ~(1 << 3); }
         }
 
-        // True while the pointer's button is held down (the trigger of the hand that points, or the mouse).
+        // True while the pointer's button is held down (the trigger or the grip of the hand that points, or the mouse).
         bool PointerHeld()
         {
             if (pointedWithHand)
             {
-                return GTMInput.Held(pointRight ? Btn.RTrigger : Btn.LTrigger);
+                return GTMInput.SelectHeld(pointRight);
             }
             if (GTMInput.VRActive && GTMInput.HeadTracked)
             {

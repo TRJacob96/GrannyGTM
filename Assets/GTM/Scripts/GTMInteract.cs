@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace GTM
 {
-    // Grip to grab, grip to use.
+    // Grip to grab, grip to use, grip to hide, grip to drive.
     //
     // Granny's own code decides what can be picked up, opened or shot by casting a ray from an object it was given
     // (the player camera). That object is swapped here for one that sits on the hand you last used, so whatever the
@@ -12,6 +12,10 @@ namespace GTM
     // long as the grip is held, and is let go of when the grip is (it is dropped the way the drop button does it,
     // with the speed of the hand). Picked up with A instead, it stays until B. When it lands the game makes its own
     // noise and Granny comes to look.
+    //
+    // The grip does everything the keys did. What a squeeze means depends on what the game offers the hand at that
+    // moment (see UpdateOffers): something to pick up, open or fix gets used; nothing at all next to a bed, a
+    // wardrobe or the car hides you (and a squeeze inside lets you out again); a running car is driven.
     public class GTMInteract
     {
         public const float LaserRange = 6f;
@@ -61,6 +65,13 @@ namespace GTM
         bool assist;
         Vector3 assistPoint;
 
+        // What the game is offering to do, so the grip knows what it is for (see UpdateOffers)
+        readonly List<GameObject> rings = new List<GameObject>();       // on while the hand points at something usable
+        readonly List<Behaviour> prompts = new List<Behaviour>();       // the fuel, well and plank buttons: on while usable
+        readonly List<removeBeartrap> traps = new List<removeBeartrap>();
+        readonly List<Behaviour> carStart = new List<Behaviour>();      // the start button: on while the car waits for the key
+        readonly List<Behaviour> carDrive = new List<Behaviour>();      // forward or reverse: on while the engine runs
+
         readonly RaycastHit[] buffer = new RaycastHit[24];
         readonly Vector3[] trailR = new Vector3[8];
         readonly Vector3[] trailL = new Vector3[8];
@@ -91,6 +102,8 @@ namespace GTM
         public void Destroy()
         {
             if (aim != null) Object.Destroy(aim.gameObject);
+            GTMInput.NothingToUse = true;
+            GTMInput.CarCanDrive = false;
         }
 
         // All of Granny's "look at it and press a key" scripts are given the hand's aim object instead of the camera.
@@ -99,14 +112,26 @@ namespace GTM
             playerRoot = player;
             GameObject a = aim.gameObject;
             int count = 0;
-            foreach (PickUp c in Live<PickUp>()) { c.SeeRay = a; count++; }
+            rings.Clear();
+            prompts.Clear();
+            traps.Clear();
+            carStart.Clear();
+            carDrive.Clear();
+            foreach (PickUp c in Live<PickUp>()) { c.SeeRay = a; count++; AddRing(c.mittenRing); }
             foreach (ShootArrow c in Live<ShootArrow>()) { c.SeeRay = a; count++; }
             foreach (seeBearTrap c in Live<seeBearTrap>()) { c.SeeRay = a; count++; }
             foreach (shootGun c in Live<shootGun>()) { c.SeeRay1 = a; count++; }
-            foreach (openDoors c in Live<openDoors>()) { c.doorRay = a; count++; }
-            foreach (pickupFlashlight c in Live<pickupFlashlight>()) { c.doorRay = a; count++; }
+            foreach (openDoors c in Live<openDoors>()) { c.doorRay = a; count++; AddRing(c.openDoorButton); }
+            foreach (pickupFlashlight c in Live<pickupFlashlight>()) { c.doorRay = a; count++; AddRing(c.flashlightEtext); }
             foreach (playerVevar c in Live<playerVevar>()) { c.doorRay = a; count++; }
             foreach (fillingFuel c in Live<fillingFuel>()) { c.doorRay = a; count++; }
+            foreach (placePlankaHole c in Live<placePlankaHole>()) { prompts.Add(c); }
+            foreach (pressFueltankButton c in Live<pressFueltankButton>()) { prompts.Add(c); }
+            foreach (vevaBrunnsVev c in Live<vevaBrunnsVev>()) { prompts.Add(c); }
+            foreach (removeBeartrap c in Live<removeBeartrap>()) { traps.Add(c); }
+            foreach (startTheCar c in Live<startTheCar>()) { carStart.Add(c); }
+            foreach (forwardCar c in Live<forwardCar>()) { carDrive.Add(c); }
+            foreach (reverseCar c in Live<reverseCar>()) { carDrive.Add(c); }
             foreach (handObjectMoves m in Live<handObjectMoves>())
             {
                 // the game glued the held items to the camera; the hand carries them now
@@ -114,7 +139,16 @@ namespace GTM
                 holder = m.transform;
                 dropPoint = holder.Find("DropPoint");
             }
-            Debug.Log("GTM: pointed " + count + " use/pick up/shoot scripts at the hand" + (holder != null ? ", items are carried by the hand" : ", no item holder found"));
+            Debug.Log("GTM: pointed " + count + " use/pick up/shoot scripts at the hand" + (holder != null ? ", items are carried by the hand" : ", no item holder found")
+                + "; the grip watches " + rings.Count + " rings, " + (prompts.Count + traps.Count) + " prompts, " + (carStart.Count + carDrive.Count) + " car buttons");
+        }
+
+        void AddRing(GameObject ring)
+        {
+            if (ring != null && !rings.Contains(ring))
+            {
+                rings.Add(ring);
+            }
         }
 
         static List<T> Live<T>() where T : Component
@@ -138,6 +172,7 @@ namespace GTM
         {
             TrackSpeed(leftPos, rightPos);
             UpdateHolding();
+            UpdateOffers();
 
             // the hand that last pressed a button points; while something is carried it is the hand that carries it
             if (held)
@@ -186,6 +221,65 @@ namespace GTM
 
             FindHit();
             CarryItem(haveLeft, leftPos, leftRot, haveRight, rightPos, rightRot);
+        }
+
+        // ---------------------------------------------------------------- what the grip is for
+
+        // Once a frame: does the game offer the hand anything to use? The game shows a ring when the hand points at
+        // something it can pick up, open or use, and its fuel, well, plank and trap prompts and the car's start and
+        // drive buttons are only switched on while they can be used. When nothing of that shows, a squeeze has
+        // nothing to use and hides you instead (next to a bed, a wardrobe, the car), or lets you out again.
+        void UpdateOffers()
+        {
+            // the game switches the player off while it has the view (hiding, being caught): then the squeeze is for
+            // getting out again, whatever the hand happens to point at under the bed
+            bool gameHasView = playerRoot != null && !playerRoot.gameObject.activeInHierarchy;
+            bool start = AnyOn(carStart);
+            bool drive = AnyOn(carDrive);
+            bool thing = false;
+            if (!gameHasView)
+            {
+                thing = AnyRing() || AnyOn(prompts) || AnyTrap();
+            }
+            GTMInput.NothingToUse = !(start || drive || thing);
+            // forward and reverse are only a squeeze away once the engine runs; the frame that starts it is not one
+            GTMInput.CarCanDrive = drive && !start;
+        }
+
+        bool AnyRing()
+        {
+            for (int i = 0; i < rings.Count; i++)
+            {
+                if (rings[i] != null && rings[i].activeInHierarchy)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool AnyOn(List<Behaviour> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].isActiveAndEnabled)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool AnyTrap()
+        {
+            for (int i = 0; i < traps.Count; i++)
+            {
+                if (traps[i] != null && traps[i].isActiveAndEnabled && traps[i].seeTrap)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         float lastTrack;

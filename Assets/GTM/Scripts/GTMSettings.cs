@@ -128,7 +128,6 @@ namespace GTM
         {
             PlayerPrefs.SetInt(DifficultyKey, 2);
             PlayerPrefs.SetInt(LockKey, 0);
-            PlayerPrefs.SetInt(HeightKey, 2);
             PlayerPrefs.SetInt(ModeKey, 0);
             PlayerPrefs.SetInt(SpeedKey, 1);
             PlayerPrefs.SetInt(NightKey, 0);
@@ -136,31 +135,11 @@ namespace GTM
         }
 
         // ------------------------------------------------------------ height
-        // How tall you feel. The virtual floor is this high above the real one (metres): the higher it is, the
-        // less you have to bend to put your hands on the ground. The hands are always where the real hands are.
-        public static readonly string[] HeightNames = { "Tall", "Medium", "Short", "Tiny" };
-        public static readonly string[] HeightNotes =
-        {
-            "Bend down to reach the ground.",
-            "A little less bending.",
-            "Hands reach the ground easily.",
-            "Hardly any bending at all."
-        };
-        static readonly float[] heightLift = { 0.30f, 0.42f, 0.52f, 0.62f };
-        const string HeightKey = "GTM.Height";
-
-        // index into HeightNames
-        public static int Height
-        {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt(HeightKey, 2), 0, HeightNames.Length - 1); }
-            set { PlayerPrefs.SetInt(HeightKey, Mathf.Clamp(value, 0, HeightNames.Length - 1)); PlayerPrefs.Save(); }
-        }
-
-        // how high the virtual floor is above the real floor, in metres
-        public static float FloorLift
-        {
-            get { return heightLift[Height]; }
-        }
+        // How tall you feel. There is no choice any more: you are always tiny. The virtual floor is this high above the
+        // real one (metres), so the head is that much lower in the house and the hands do not have to bend far to
+        // reach the ground. It was 0.62 for the smallest of the old choices; this is a little more. The hands are
+        // always where the real hands are.
+        public const float FloorLift = 0.70f;
 
         // ------------------------------------------------------------ the terms
         // Bump this when the terms or the privacy text change and everyone is asked again.

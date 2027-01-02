@@ -128,7 +128,7 @@ namespace GTM
             PlayerSettings.SetApplicationIdentifier(Group, PackageId);
             PlayerSettings.productName = "Granny GTM";
             PlayerSettings.companyName = "JKDHorrorJacob";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.Android.bundleVersionCode = 10;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
             // rooms talk to a public message server over a plain socket, which the build would not notice by itself:
             // without this the INTERNET permission is missing and joining a room can never work

@@ -11,7 +11,7 @@ namespace GTM
     // pointed at and clicked the same way as on the rest of the start screen.
     //
     //   front wall  the game mode and how fast Granny runs
-    //   left wall   how tall you feel (so the floor can be tried out at once) and how to play
+    //   left wall   how to play
     //   right wall  the computer: a keyboard and codes
     //   back wall   the doors: PLAY, and back to the start screen
     //
@@ -29,7 +29,6 @@ namespace GTM
         readonly List<GTMStageButton> speedButtons = new List<GTMStageButton>();
         GTMLabel modeNote;
         GTMLabel speedNote;
-        GTMLabel roomHeightNote;
 
         // walking around
         GTMGorilla lobby;
@@ -146,7 +145,6 @@ namespace GTM
             buildRoot = roots[(int)Page.Room];
             BuildShell();
             BuildModeBoards();
-            BuildHeightBoard();
             BuildControlsBoard();
             BuildComputer();
             BuildDoors();
@@ -252,17 +250,9 @@ namespace GTM
                 GTMSettings.GrannySpeed, PickSpeed, speedButtons);
         }
 
-        // the same choice as on the start screen, here so the floor can be tried out right away
-        void BuildHeightBoard()
-        {
-            Transform t = OnWall("Height", new Vector3(-RoomHalf + 0.04f, 1.6f, -1.75f), Vector3.left);
-            roomHeightNote = ChoiceBoard(t, "HOW TALL DO YOU FEEL?", new Color(1f, 0.84f, 0.25f, 0.97f), new Color(0.98f, 0.45f, 0.16f, 0.97f), new Color(1f, 0.75f, 0.2f, 0.4f),
-                GTMSettings.HeightNames, GTMSettings.HeightNotes, HeightColours, GTMSettings.Height, PickHeight, heights);
-        }
-
         void BuildControlsBoard()
         {
-            Transform t = OnWall("Controls", new Vector3(-RoomHalf + 0.04f, 1.6f, 1.4f), Vector3.left);
+            Transform t = OnWall("Controls", new Vector3(-RoomHalf + 0.04f, 1.6f, 0f), Vector3.left);
             Halo("Controls glow", t, new Vector3(0f, 0f, 0.01f), new Vector2(4.6f, 3.6f), new Color(0.7f, 0.4f, 1f, 0.4f), QPanel - 10);
             Quad("Controls panel", t, Vector3.zero, new Vector2(3.0f, 2.3f),
                 Panel(480, 368, 50, new Color(0.3f, 0.2f, 0.78f, 0.97f), new Color(0.1f, 0.06f, 0.36f, 0.97f), new Color(0.55f, 0.95f, 1f, 0.95f)), Color.white, QPanel, false);
@@ -271,12 +261,12 @@ namespace GTM
             {
                 { "MOVE", "Push off the floor with your hands" },
                 { "JUMP", "Push down hard, then let go" },
-                { "GRAB", "Grip on an item, a door or a drawer" },
-                { "USE", "Grip, or the A button" },
-                { "DROP", "B  (it makes a noise: Granny hears it!)" },
-                { "HIDE", "X or Y next to a bed or a wardrobe" },
+                { "GRIP", "Grab, open, use, press: it does it all" },
+                { "HOLD", "Keep the grip down to keep the item" },
+                { "DROP", "Let go of it, or B (Granny hears it!)" },
+                { "HIDE", "Grip by a bed or wardrobe, or X / Y" },
                 { "SHOOT", "Trigger" },
-                { "CAR", "Thumbstick forward or back" },
+                { "CAR", "Grip starts it, then drives. X / Y: out" },
                 { "PAUSE", "Menu button on the left controller" }
             };
             Color keyColour = new Color(0.95f, 0.95f, 0.95f);
@@ -287,7 +277,7 @@ namespace GTM
                 PlainText(t, lines[i, 0], new Vector3(-1.38f, y, -0.02f), 0.07f, keyColour, TextAnchor.MiddleLeft);
                 PlainText(t, lines[i, 1], new Vector3(-0.5f, y, -0.02f), 0.066f, textColour, TextAnchor.MiddleLeft);
             }
-            PlainText(t, "Walls and the ceiling are slippery: only floors give you grip.", new Vector3(0f, -0.93f, -0.02f), 0.056f,
+            PlainText(t, "Floors grip best. Walls a little, ceilings not at all.", new Vector3(0f, -0.93f, -0.02f), 0.056f,
                 new Color(0.85f, 0.85f, 0.85f), TextAnchor.MiddleCenter);
         }
 
@@ -432,7 +422,6 @@ namespace GTM
             {
                 RefreshLock();
             }
-            PickHeight(GTMSettings.Height);
             PickMode(GTMSettings.Mode);
             PickSpeed(GTMSettings.GrannySpeed);
         }
@@ -462,15 +451,6 @@ namespace GTM
             if (speedNote != null)
             {
                 speedNote.Text = GTMSettings.SpeedNotes[index];
-            }
-        }
-
-        // the floor moves to the new height while you stand in the room
-        void HeightChanged()
-        {
-            if (lobby != null && lobbyActive && lobbyPlaced)
-            {
-                lobby.SetFloorLift(GTMSettings.FloorLift, lobbyHead);
             }
         }
 

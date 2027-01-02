@@ -44,7 +44,7 @@ namespace GTM
 
         // ---------------------------------------------------------------- the body
         public float worldScale = GTMWorld.Scale;   // house units in a real metre
-        public float floorLift = GTMSettings.FloorLift;      // the HEIGHT choice, metres
+        public float floorLift = GTMSettings.FloorLift;      // how far the virtual floor is above the real one, metres
         public float headRadius = 0.16f;      // real metres, like everything the headset sees
         public float bodyRadius = 0.18f;
         public float floorLocal;              // the virtual floor, in the headset's space (metres): the capsule stands on it
@@ -283,18 +283,6 @@ namespace GTM
             }
         }
 
-        // The HEIGHT choice was changed while standing (in the settings room): the virtual floor moves and the body
-        // settles onto it, so the new height can be felt at once.
-        public void SetFloorLift(float lift, Vector3 trackedHead)
-        {
-            if (!ready || !Finite(trackedHead))
-            {
-                return;
-            }
-            floorLift = lift;
-            floorLocal = Mathf.Min(floorLift, trackedHead.y - GTMWorld.MinHead);
-        }
-
         // Puts the rig where the head ends up at "headWorld", facing "yaw", given where the headset is in its own space.
         public void PlaceHead(Vector3 headWorld, float yaw, Vector3 trackedHead)
         {
@@ -490,8 +478,10 @@ namespace GTM
             Vector3 rigidBodyMovement = Vector3.zero;
             Vector3 firstIterationLeftHand = Vector3.zero;
             Vector3 firstIterationRightHand = Vector3.zero;
-            Vector3 slipLeft = Vector3.zero;      // what a wall (or the speed limit) did not let the body follow:
-            Vector3 slipRight = Vector3.zero;     // the planted hand slides by that much instead
+            Vector3 slipLeft = Vector3.zero;      // what a wall (or the speed limit) did not let the body follow along the
+            Vector3 slipRight = Vector3.zero;     // surface: the planted hand slides by that much instead
+            Vector3 normalLeft = Vector3.up;      // the surface each planted hand is pressing on
+            Vector3 normalRight = Vector3.up;
             RaycastHit hitInfo;
 
             // everything the package measures in metres is measured in house units here
@@ -518,6 +508,7 @@ namespace GTM
                 {
                     firstIterationLeftHand = finalPosition - CurrentLeftHandPosition();
                 }
+                normalLeft = lastCastNormal;
                 if (lastCastWall)
                 {
                     firstIterationLeftHand = WallPull(firstIterationLeftHand, lastCastNormal, out slipLeft);
@@ -541,6 +532,7 @@ namespace GTM
                 {
                     firstIterationRightHand = finalPosition - CurrentRightHandPosition();
                 }
+                normalRight = lastCastNormal;
                 if (lastCastWall)
                 {
                     firstIterationRightHand = WallPull(firstIterationRightHand, lastCastNormal, out slipRight);
@@ -563,8 +555,11 @@ namespace GTM
                 rigidBodyMovement = firstIterationLeftHand + firstIterationRightHand;
             }
 
-            // the hands can only pull the body so fast; a hand slides by what the body did not follow, so nothing
-            // springs back afterwards
+            // The hands can only pull the body so fast. What the body could not follow along the surface is slid away
+            // (the hand slides, so nothing springs back afterwards). What it could not follow straight into or out of
+            // the surface is NOT slid: a hard slam puts the real hand well into the floor, and the hand that is drawn
+            // has to stay on top of it while the body catches up over the next few frames. (Sliding that part too is
+            // what once put the drawn hand, and the place it stays planted at, inside the floor.)
             float pullCap = moveLimit * S * dt;
             if (rigidBodyMovement.sqrMagnitude > pullCap * pullCap)
             {
@@ -572,11 +567,11 @@ namespace GTM
                 Vector3 extra = rigidBodyMovement - capped;
                 if (leftHandColliding)
                 {
-                    slipLeft += extra;
+                    slipLeft += Along(extra, normalLeft);
                 }
                 if (rightHandColliding)
                 {
-                    slipRight += extra;
+                    slipRight += Along(extra, normalRight);
                 }
                 rigidBodyMovement = capped;
             }
@@ -850,6 +845,12 @@ namespace GTM
                 slip = Vector3.zero;
             }
             return given;
+        }
+
+        // the part of v that runs along a surface with this normal
+        static Vector3 Along(Vector3 v, Vector3 normal)
+        {
+            return v - normal * Vector3.Dot(v, normal);
         }
 
         // A fall ends when the body stops going down (the hands can stop it at once). The fastest it went down on

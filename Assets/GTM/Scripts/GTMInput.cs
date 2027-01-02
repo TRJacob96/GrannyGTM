@@ -15,7 +15,7 @@ namespace GTM
     public static class GTMInput
     {
         // shown on the start screen so it is obvious which build is running
-        public const string Version = "0.8";
+        public const string Version = "0.9";
 
         const int ButtonCount = 13;
         static readonly bool[] now = new bool[ButtonCount];
@@ -408,10 +408,35 @@ namespace GTM
             dropFrame = Time.frameCount;
         }
 
-        // any "select" input, used by the start screen
+        // any "select" input, used by the start screen and the hand panel: the trigger, the grip or the top button
         public static bool SelectPressed(bool right)
         {
-            return Pressed(right ? Btn.RTrigger : Btn.LTrigger) || Pressed(right ? Btn.A : Btn.X);
+            return Pressed(right ? Btn.RTrigger : Btn.LTrigger) || Pressed(right ? Btn.RGrip : Btn.LGrip)
+                || Pressed(right ? Btn.A : Btn.X);
+        }
+
+        // the same, for as long as it stays down (dragging the scroll bar of the terms)
+        public static bool SelectHeld(bool right)
+        {
+            return Held(right ? Btn.RTrigger : Btn.LTrigger) || Held(right ? Btn.RGrip : Btn.LGrip);
+        }
+
+        // ------------------------------------------------------------ what the grip is for
+        // The grip is the button for everything you do with your hand: pick up, open, fix, start, press, hide.
+        // The game decides what a "use" is from what the hand points at. The trouble is a squeeze that has no use in
+        // it, next to a bed: that is when it hides you. GTMInteract looks at what the game is offering (the rings that
+        // show when the hand points at something usable, the prompts of the fuel, the well, the plank and the
+        // trap, the start and drive buttons of the car) and says so here every frame.
+
+        // nothing is offered to the hand: a squeeze hides you (or lets you out again), or presses a button in the air
+        public static bool NothingToUse = true;
+
+        // the car has its engine on and waits for forward or reverse: the squeeze drives
+        public static bool CarCanDrive;
+
+        static bool Gripped(int mode)
+        {
+            return Test(mode, Btn.RGrip) || Test(mode, Btn.LGrip);
         }
 
         // ------------------------------------------------------------ the old game reads keys and the mouse;
@@ -461,15 +486,17 @@ namespace GTM
                 // hand is pointing at, so both of its use keys sit on the grips (and A).
                 case KeyCode.E:
                 case KeyCode.F:
-                    return Test(mode, Btn.RGrip) || Test(mode, Btn.LGrip) || Test(mode, Btn.A);
-                case KeyCode.R:          // hide, sleep, get in the car
-                    return Test(mode, Btn.X) || Test(mode, Btn.Y);
-                case KeyCode.Space:      // drop what is in the hand
+                    return Gripped(mode) || Test(mode, Btn.A);
+                // Hiding, sleeping and getting in the car (or out of it) is X or Y, and the grip too when it has
+                // nothing else to do: a squeeze that points at something usable uses it and does not hide you.
+                case KeyCode.R:
+                    return Test(mode, Btn.X) || Test(mode, Btn.Y) || (NothingToUse && Gripped(mode));
+                case KeyCode.Space:      // drop what is in the hand (letting go of the grip does it by itself)
                     return Test(mode, Btn.B) || (mode == Down && dropFrame == Time.frameCount);
-                case KeyCode.W:          // car forward
-                    return Test(mode, Btn.StickUp);
+                case KeyCode.W:          // car forward: the stick, or the grip once the engine runs
+                    return Test(mode, Btn.StickUp) || (CarCanDrive && Gripped(mode));
                 case KeyCode.S:          // car reverse
-                    return Test(mode, Btn.StickDown);
+                    return Test(mode, Btn.StickDown) || (CarCanDrive && Gripped(mode));
                 case KeyCode.Escape:     // skip the intro
                     return Test(mode, Btn.Menu);
                 case KeyCode.C:

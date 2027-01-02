@@ -14,14 +14,28 @@ names, this one installs over its own earlier builds.
 |---|---|
 | Move | Touch the floor or the top of a table with a hand and push or pull. Let go and you keep the speed, so pushes launch you. |
 | Look | Turn your head. |
-| Grab, open, use, start the car | **Grip** (either hand, or A). Point the controller at it. There is no laser or dot on the hands any more: the game's own ring shows on what you can use. |
+| Grab, open, use, fix, press: everything you do with a hand | **Grip** (either hand; A does it too). Point the controller at it. There is no laser or dot on the hands any more: the game's own ring shows on what you can use. |
 | Hold to work on something (traps, fuel, the well) | Hold grip |
 | Drop what is in your hand | B, or just **let go of the grip** you picked it up with |
+| Hide, sleep, get in the car (and out again) | **Grip**, when the hand is not pointing at anything else it could use (see below). X or Y does it too, always. |
+| Start the car, drive it | **Grip** starts the engine, then forward or reverse with the same grip. The thumbsticks, forward / back, work too. X or Y gets you out of the car. |
+| Press a button in the game or in a menu | **Grip** or trigger on the button |
 | Shoot the shotgun or crossbow | Trigger |
-| Press a button in a menu | Trigger on the button |
-| Hide, sleep, get in the car | X or Y |
-| Car forward / reverse | Either thumbstick forward / back |
-| The menu: a small panel over your left hand | **Click** the left menu button (click it again to close it). Point at it with the right hand, trigger or A presses. In the forest walk the button still skips the walk, as before. |
+| The menu: a small panel over your left hand | **Click** the left menu button (click it again to close it). Point at it with the right hand; trigger, grip or A presses. In the forest walk the button still skips the walk, as before. |
+
+**One button for the hand.** Granny's own code used separate keys for using things (E and
+F) and for hiding (R). The grip is both, and it decides from what the game is offering the
+hand at that moment (`GTMInteract.UpdateOffers`, `GTMInput`):
+
+- The game shows a ring when the hand points at something it can pick up, open or use, and
+  it switches on a prompt while you can fill the fuel tank, turn the well handle, place a
+  plank or pull a bear trap open, and the car's start, forward and reverse buttons while
+  they can be used. While any of those is there, a squeeze **uses** it and never hides you.
+- When there is nothing, a squeeze **hides** you if you stand by a bed, a wardrobe or the
+  car (it gets you into the car), and lets you out of a bed or a wardrobe again. Inside
+  the car the car's own buttons always come first, so X or Y is the way out of it.
+- A squeeze at a button floating in front of you (the intro's SKIP, the endings) presses
+  it, when nothing else is on offer.
 
 Whatever you pick up is shown in the hand you picked it up with and stays there until you
 drop it. A dropped thing lands with the game's own noise, which Granny comes to look at.
@@ -39,13 +53,13 @@ you launch and fall back under gravity, and a hand that lands on the floor stops
   no stretched arms. The gorilla's arms reach from its shoulders to them.
 - **Your size.** The house is about 2.2 game units to the metre (Granny is 4.3 units tall,
   the old player was 4.27). The whole player is scaled by that (`GTMWorld.Scale`), so what
-  you see and touch is the size of a person in a normal house, and you stand a little
-  lower than Granny (your eyes are about 3.0 units up, her head is at 3.97).
-- **How tall you feel** is the HEIGHT choice on the start screen. The floor you stand on is
-  a little above the real floor, so a small bend puts a hand on it: Tall 30 cm, Medium
-  42 cm, **Short 52 cm (the default)**, Tiny 62 cm (`GTMSettings.FloorLift`). If you cannot
-  reach the ground pick a shorter one; if your hands sit inside the floor when you stand
-  up straight, pick a taller one. Crouch as much as you like: the body follows.
+  you see and touch is the size of a person in a normal house.
+- **You are always tiny.** There is no height choice any more. The floor you stand on is
+  70 cm above the real floor (`GTMSettings.FloorLift`, a constant; the smallest of the old
+  choices was 62 cm), so a small bend puts a hand on it and your head is that much lower
+  in the house: with your eyes 1.6 m above the real floor they are 0.9 m above the virtual
+  one, about 2 units up, and Granny's head is at 3.97. Crouch as much as you like: the
+  body follows. If it feels too small or too big, that one number is the thing to change.
 - **The hand is a ball in the middle of the visible hand**: 12 cm ahead of the controller
   and 7.5 cm across (`GTMWorld.HandReach`, `GTMWorld.HandRadius`). It used to be near the
   wrist, so the fingers went through the floor before anything was touched and the ground
@@ -62,6 +76,13 @@ you launch and fall back under gravity, and a hand that lands on the floor stops
 - **A little slower than the package.** The hands can pull the body 4.2 m/s at most
   (`topSpeed`), a launch is capped at 3.8 m/s and 0.85 of the hand's speed
   (`GTMSettings.CurrentBody`), so Granny can catch you. Her speed is in "Game modes".
+  **A hard slam no longer puts your hand through the floor.** Hit the floor hard and the
+  real hand goes well into it; the drawn hand stays on top of the floor and your body is
+  pulled up over the next few frames (at the speed limit). The part of the pull that the
+  limit cuts off is only slid away *along* the surface, never into it: sliding that part
+  too is what used to leave the drawn hand, and the spot it stays planted at, under the
+  floor after a hard hit. (Checked with a one-dimensional simulation of the tick, not in
+  Unity.)
 - Trigger volumes (the house is full of them) and Granny's own player object are never
   surfaces. Only solid things are.
 - Your body is a capsule under your head that follows you sideways, so you cannot walk or
@@ -73,7 +94,7 @@ you launch and fall back under gravity, and a hand that lands on the floor stops
 
 ## Start screen
 
-Opens first, in pages. Point with either controller and pull the trigger (or press A / X).
+Opens first, in pages. Point with either controller and pull the trigger (or squeeze the grip, or press A / X).
 Text is white with a black outline, in Fredoka One, on panels in a scale of greys, dark
 to light (`GTMUI.Menu` turns any colour a screen asks for into the grey of the same
 brightness). The only colour left is the art on the loading page and the six fur colours.
@@ -103,7 +124,6 @@ brightness). The only colour left is the art on the loading page and the six fur
   so the switch is locked on there.
 - **Fur colour**: six colours for the gorilla (also in the menu panel, SETTINGS). It is the
   Gorilla Tag gorilla only, there are no other models to pick.
-- **How tall do you feel**: Tall, Medium, Short, Tiny (see Moving). Short is the default.
 - The house is always lit the same way, there is nothing to choose (see Light).
 - PLAY shows the story page; CONTINUE loads the game in the background with a loading bar.
 - **SETTINGS ROOM** (next to PLAY) is a room to walk around in with more settings, a
@@ -116,7 +136,7 @@ found, and the last problem the game logged (see "If it crashes").
 
 **Click the left menu button** (press and let go) in the house or at the ending. A small
 panel (36 x 31 cm) opens over your left hand and turns to face you. Point at it with the
-right hand: a small dot shows where, and the right trigger (or A) presses. The game
+right hand: a small dot shows where, and the right trigger, grip or A presses. The game
 freezes completely while it is open (`Time.timeScale` 0 and the sound paused: Granny,
 doors, the clock); click the button again, or RESUME, and it carries on from the same
 moment. Five tabs along the top:
@@ -163,13 +183,13 @@ Chosen in the settings room (saved, used the next time a game starts):
 
 **SETTINGS ROOM** on the menu. A room 6.4 m wide that you stand and walk around in with the
 same Gorilla Tag movement as the house, at normal size (the house is scaled up, this is
-not). Point and pull the trigger on a board or a key. The walls are solid; if something
+not). Point and pull the trigger (or squeeze the grip) on a board or a key. The walls are solid; if something
 puts you outside the room, you are put back in the middle.
 
 | Wall | What is on it |
 |---|---|
 | In front | **GAME MODE** and **GRANNY SPEED** |
-| Left | **HOW TALL DO YOU FEEL?** (the same as on the menu; the floor moves while you stand there, so you can try it) and **HOW TO PLAY** |
+| Left | **HOW TO PLAY** (the grip does everything) |
 | Right | **THE COMPUTER**: a keyboard, and codes |
 | Behind | the **PLAY** door and the **BACK** door |
 
@@ -355,8 +375,8 @@ get the same. The 60 odd realtime shadows are switched off.
 Granny draws its text, hints, black screens and buttons on top of the screen, which a
 headset does not have. `GTMHud` turns each of them into a panel in the world in front of
 you (drawn by its own camera, so walls cannot hide it). Black screens and blood fill the
-view, the ring that shows what you can use sits on it, and the trigger presses the game's
-own buttons. The always-on dot in the middle of the screen is switched off.
+view, the ring that shows what you can use sits on it, and the trigger (or the grip, when it
+has nothing else to use) presses the game's own buttons. The always-on dot in the middle of the screen is switched off.
 
 ## Speed
 
@@ -419,8 +439,8 @@ memory by itself when the system says memory is short.
 
 - None of this has been run on a headset by the person who wrote it, or in Unity at all:
   it has been compiled against the Unity API, not played. The numbers that decide how it
-  feels are in `GTMWorld.cs` (scale, hand size), `GTMSettings.cs` (the HEIGHT floor lifts,
-  body size, launch strength) and at the top of `GTMGorilla.cs` (the package's own values,
+  feels are in `GTMWorld.cs` (scale, hand size), `GTMSettings.cs` (the floor lift, which is
+  your size, body size, launch strength) and at the top of `GTMGorilla.cs` (the package's own values,
   the wall angle).
 - I could not find what made dying end in a kick or a stuck wake-up by reading the code.
   What is there now is a guess at the likely causes (a frozen body after an error, the long
@@ -443,12 +463,15 @@ memory by itself when the system says memory is short.
 - Not built: Grandpa (he is out of the Quest build on purpose; his code is on the
   `grandpa-mobile` branch), and a real shared game. Rooms only show your friends' gorillas
   (see "Rooms"): their Granny, doors and things are their own.
-- The things in this round (menu panel, rooms, falls, fingers, held things, wall grip, the
-  speed, the grey menu, the 2048 textures) have only been compiled against the Unity API,
-  never run. What is most likely to need a look on the headset: where the panel floats
-  over the hand and how easy the small keys are to hit, the fingers against the real
-  hand model, whether held things sit in the hand, the numbers of the falls, how the
-  walls feel, memory at 2048 pixels, and a room with two headsets.
+- The things of the last two rounds (menu panel, rooms, falls, fingers, held things, wall
+  grip, the speed, the grey menu, the 2048 textures, the grip that does everything, the
+  fixed tiny size, the hard-slam fix) have only been compiled against the Unity API, never
+  run. What is most likely to need a look on the headset: where the panel floats over the
+  hand and how easy the small keys are to hit, the fingers against the real hand model,
+  whether held things sit in the hand, the numbers of the falls, how the walls feel,
+  memory at 2048 pixels, a room with two headsets, whether a squeeze hides you when you
+  meant to pick something up next to a bed (the game's ring is what tells the two apart),
+  and whether you are the right size.
 - `tools-gtm/convert.py` is the converter that made the character files from the GLBs.
 
 ## Credits and licence
