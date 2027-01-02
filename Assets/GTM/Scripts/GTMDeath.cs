@@ -15,11 +15,13 @@ namespace GTM
         const float HitTime = 0.65f;
         const float Reach = 2.7f;        // how far in front of her the view is held, in house units
         const float FreeLook = 35f;      // degrees you may look away from her
+        const float MaxLock = 25f;       // the game's own catch takes about eight seconds; longer than this it is stuck
 
         EnemyAIGranny granny;
         Transform grannyHead;
         float nextFind;
         bool locked;
+        bool abandoned;
         bool soundDone;
         bool animChecked;
         float start;
@@ -70,11 +72,24 @@ namespace GTM
             if (!caught)
             {
                 locked = false;
+                abandoned = false;
+                return false;
+            }
+            if (abandoned)
+            {
                 return false;
             }
             if (!locked)
             {
                 Begin(g, tracked);
+            }
+            else if (Time.unscaledTime - start > MaxLock)
+            {
+                // the game never put the player to bed: give the body back instead of holding it for good
+                abandoned = true;
+                locked = false;
+                Debug.LogWarning("GTM: the catch did not finish in " + MaxLock + " seconds, the body was handed back");
+                return false;
             }
             Drive(g, tracked, trackedRot);
             return true;
@@ -225,6 +240,7 @@ namespace GTM
         GTMLabel big;
         GTMLabel small;
         Image[] pictures = new Image[0];
+        startNewDay game;
         bool watching;
         float shown;
         int day;
@@ -268,6 +284,7 @@ namespace GTM
             {
                 return;
             }
+            game = days;
             pictures = new Image[] { days.day1, days.day2, days.day3, days.day4, days.day5, days.day5LastDay, days.day6 };
             for (int i = 0; i < pictures.Length; i++)
             {
@@ -280,6 +297,9 @@ namespace GTM
         }
 
         public bool Watching { get { return watching; } }
+
+        // the game's own day number (1 to 5, 6 after the last)
+        public float DayNumber { get { return game != null ? game.daysCounter : 0f; } }
 
         void Apply(float a)
         {
@@ -311,8 +331,9 @@ namespace GTM
             for (int i = 0; i < pictures.Length; i++)
             {
                 Image p = pictures[i];
-                if (p == null)
+                if (p == null || !p.gameObject.activeInHierarchy)
                 {
+                    // the game switches a day's text off when it is done; what is left of its fade is not a picture
                     continue;
                 }
                 float a = p.color.a;
@@ -332,6 +353,10 @@ namespace GTM
             if (best > 0.6f && Time.timeScale > 1.5f && Time.unscaledTime > holdUntil)
             {
                 holdUntil = Time.unscaledTime + 1.6f;
+            }
+            if (best < 0.04f)
+            {
+                best = 0f;
             }
             float target = Time.unscaledTime < holdUntil ? 1f : best;
             shown = Mathf.MoveTowards(shown, target, Time.unscaledDeltaTime * 4f);

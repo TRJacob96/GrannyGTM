@@ -28,21 +28,21 @@ namespace GTM
     {
         // ---------------------------------------------------------------- package values
         public int velocityHistorySize = 8;
-        public float maxArmLength = 1.5f;
+        public float maxArmLength = 1.6f;
         public float unStickDistance = 1f;
         public float velocityLimit = 0.4f;
         public float maxJumpSpeed = 6.5f;
         public float jumpMultiplier = 1.1f;
-        public float minimumRaycastDistance = 0.05f;
+        public float minimumRaycastDistance = GTMWorld.HandRadius;
         public float defaultSlideFactor = 0.03f;
         public float defaultPrecision = 0.995f;
-        public Vector3 rightHandOffset = new Vector3(0f, 0f, 0.03f);
-        public Vector3 leftHandOffset = new Vector3(0f, 0f, 0.03f);
+        public Vector3 rightHandOffset = new Vector3(0f, 0f, GTMWorld.HandReach);
+        public Vector3 leftHandOffset = new Vector3(0f, 0f, GTMWorld.HandReach);
         public bool disableMovement;
 
         // ---------------------------------------------------------------- the body
         public float worldScale = GTMWorld.Scale;   // house units in a real metre
-        public float floorLift = GTMWorld.FloorLift;
+        public float floorLift = GTMSettings.FloorLift;      // the HEIGHT choice, metres
         public float headRadius = 0.16f;      // real metres, like everything the headset sees
         public float bodyRadius = 0.18f;
         public float floorLocal;              // the virtual floor, in the headset's space (metres): the capsule stands on it

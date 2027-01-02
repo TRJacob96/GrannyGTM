@@ -25,7 +25,8 @@ namespace GTM
             new Level(),
             new Level { ambient = 0.85f, fill = 0.7f, lamp = 1.0f, lampRange = 12f },
             new Level { ambient = 1.5f, fill = 1.0f, lamp = 1.2f, lampRange = 14f },
-            new Level { ambient = 2.3f, fill = 1.3f, lamp = 1.5f, lampRange = 16f },
+            // a touch less than it was (2.3 and 1.3): still easy to see everywhere, but the corners are a little dim
+            new Level { ambient = 2.0f, fill = 1.15f, lamp = 1.5f, lampRange = 16f },
         };
 
         static Cubemap reflection;

@@ -15,7 +15,7 @@ namespace GTM
     public static class GTMInput
     {
         // shown on the start screen so it is obvious which build is running
-        public const string Version = "0.5";
+        public const string Version = "0.6";
 
         const int ButtonCount = 13;
         static readonly bool[] now = new bool[ButtonCount];
@@ -244,6 +244,18 @@ namespace GTM
                 return v.y;
             }
             return 0f;
+        }
+
+        // how far one hand's thumbstick is pushed (x right, y up), for the screens that scroll
+        public static Vector2 StickAxis(bool right)
+        {
+            InputDevice d = right ? Get(ref rightDevice, ref nextRight, XRNode.RightHand) : Get(ref leftDevice, ref nextLeft, XRNode.LeftHand);
+            Vector2 v;
+            if (d.isValid && d.TryGetFeatureValue(CommonUsages.primary2DAxis, out v))
+            {
+                return v;
+            }
+            return Vector2.zero;
         }
 
         static void Sample()

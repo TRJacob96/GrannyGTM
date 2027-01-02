@@ -20,6 +20,13 @@ namespace GTM
         const float IntroSpeed = 6f;
         const float IntroTimeout = 45f;
 
+        // After Granny catches you the game puts you to bed for a new day and makes you lie there for more than ten
+        // seconds. In a headset that feels like being stuck, so that stretch is run faster too.
+        const float WakeSpeed = 3f;
+        const float WakeTimeout = 40f;
+        // the game puts you back within this many house units of where you first stood: that is "back in bed"
+        const float NearSpawn = 4f;
+
         FirstPersonController_Egen controller;
         Transform root;
         Camera cam;
@@ -54,8 +61,16 @@ namespace GTM
         bool active;
         bool introduced;
         bool intro;
+        bool waking;
         bool changedTime;
         float introStart;
+        float wakeStart;
+
+        // where the player first stood, so the bed can put them back exactly there
+        bool haveSpawn;
+        Vector3 spawnRoot;
+        Vector3 spawnHead;
+        float spawnFacing;
         float nextSearch;
         readonly HashSet<string> reported = new HashSet<string>();
 
@@ -85,13 +100,34 @@ namespace GTM
             others.Restore();
         }
 
-        // a problem in one frame must never take the whole game down: log it once and carry on
+        // a problem in one frame must never take the whole game down: log it once and carry on. The first few are
+        // also shown in the headset, so whoever is testing can say what it was without a computer.
         void Report(Exception e)
         {
             string key = e.GetType().Name + ":" + e.Message;
             if (reported.Add(key) && reported.Count < 12)
             {
                 Debug.LogError("GTM: " + e);
+                if (toast != null && reported.Count <= 3)
+                {
+                    try
+                    {
+                        string what = e.Message ?? "";
+                        int line = what.IndexOf('\n');
+                        if (line >= 0)
+                        {
+                            what = what.Substring(0, line);
+                        }
+                        if (what.Length > 70)
+                        {
+                            what = what.Substring(0, 70);
+                        }
+                        toast.Show("GTM had a problem and carried on:\n" + e.GetType().Name + "  " + what, 10f);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
         }
 
@@ -164,61 +200,108 @@ namespace GTM
                 }
                 else
                 {
+                    // the game switched the player off: hiding, the car, or being put to bed after a catch
+                    bool caught = deathFrozen || death.Locked;
                     gorilla.SetFrozen(true);
                     death.Forget();
                     traps.Forget(gorilla);
                     deathFrozen = false;
+                    if (caught && introduced)
+                    {
+                        BeginWake();
+                    }
                 }
             }
             if (!active)
             {
+                if (waking && Time.unscaledTime - wakeStart > WakeTimeout)
+                {
+                    EndWake();
+                }
                 CheckIntroTimeout();
                 CutsceneStep();
                 return;
             }
 
-            if (controller != null && controller.enabled)
+            // Each part has its own guard: a problem in one (a trap, the hand, the hud) must not leave the player
+            // frozen or take the rest of the frame with it.
+            Vector3 lp = Vector3.zero, rp = Vector3.zero;
+            Quaternion lr = Quaternion.identity, rr = Quaternion.identity;
+            bool haveLeft = false, haveRight = false;
+            try
             {
-                controller.enabled = false;
+                if (controller != null && controller.enabled)
+                {
+                    controller.enabled = false;
+                }
+                FollowGameTeleports();
+                if (Time.unscaledTime >= nextIgnore)
+                {
+                    // colliders on Granny's player object can come and go (hiding, being caught); keep them out of the way
+                    nextIgnore = Time.unscaledTime + 2f;
+                    gorilla.Ignore(root);
+                }
+
+                haveLeft = GTMInput.HandPose(false, out lp, out lr);
+                haveRight = GTMInput.HandPose(true, out rp, out rr);
+                gorilla.SetTracking(lastHeadPos, lastHeadRot, haveLeft, lp, lr, haveRight, rp, rr);
             }
-            FollowGameTeleports();
-            if (Time.unscaledTime >= nextIgnore)
+            catch (Exception e)
             {
-                // colliders on Granny's player object can come and go (hiding, being caught); keep them out of the way
-                nextIgnore = Time.unscaledTime + 2f;
-                gorilla.Ignore(root);
+                Report(e);
             }
 
-            Vector3 lp, rp;
-            Quaternion lr, rr;
-            bool haveLeft = GTMInput.HandPose(false, out lp, out lr);
-            bool haveRight = GTMInput.HandPose(true, out rp, out rr);
-            gorilla.SetTracking(lastHeadPos, lastHeadRot, haveLeft, lp, lr, haveRight, rp, rr);
-            if (death.Step(gorilla, lastHeadPos, lastHeadRot, true))
+            try
             {
-                // caught: the view belongs to Granny, nothing moves you
-                deathFrozen = true;
-                traps.Forget(gorilla);
-            }
-            else
-            {
-                if (deathFrozen)
+                if (death.Step(gorilla, lastHeadPos, lastHeadRot, true))
                 {
-                    // the game let go of the player without putting them to bed: carry on from here
-                    deathFrozen = false;
+                    // caught: the view belongs to Granny, nothing moves you
+                    deathFrozen = true;
+                    traps.Forget(gorilla);
+                }
+                else
+                {
+                    if (deathFrozen)
+                    {
+                        // the game let go of the player without putting them to bed: carry on from here
+                        deathFrozen = false;
+                        gorilla.SetFrozen(false);
+                    }
+                    gorilla.Tick(Time.deltaTime);
+                    SafetyNet();
+                    traps.Step(gorilla, capsule);
+                }
+            }
+            catch (Exception e)
+            {
+                Report(e);
+                if (!deathFrozen && !death.Locked)
+                {
                     gorilla.SetFrozen(false);
                 }
-                gorilla.Tick(Time.deltaTime);
-                SafetyNet();
-                traps.Step(gorilla, capsule);
             }
-            Place();
 
-            Vector3 trapPoint;
-            bool onTrap = traps.StuckPoint(out trapPoint);
-            interact.SetAssist(onTrap, trapPoint);
-            interact.Tick(haveLeft, gorilla.LeftHand, gorilla.LeftHandRotation, haveRight, gorilla.RightHand, gorilla.RightHandRotation, cam.transform, true);
-            HudClick();
+            try
+            {
+                Place();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+
+            try
+            {
+                Vector3 trapPoint;
+                bool onTrap = traps.StuckPoint(out trapPoint);
+                interact.SetAssist(onTrap, trapPoint);
+                interact.Tick(haveLeft, gorilla.LeftHand, gorilla.LeftHandRotation, haveRight, gorilla.RightHand, gorilla.RightHandRotation, cam.transform, true);
+                HudClick();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
         }
 
         void LateUpdate()
@@ -421,6 +504,38 @@ namespace GTM
             }
         }
 
+        // The player was caught and the game has put them to bed for the next day: run that stretch faster. It is
+        // not done for the last day, where the game goes on to its own ending.
+        void BeginWake()
+        {
+            if (waking || intro)
+            {
+                return;
+            }
+            if (dayScreen != null && dayScreen.DayNumber >= 5f)
+            {
+                return;
+            }
+            waking = true;
+            wakeStart = Time.unscaledTime;
+            Time.timeScale = WakeSpeed;
+            changedTime = true;
+        }
+
+        void EndWake()
+        {
+            if (!waking)
+            {
+                return;
+            }
+            waking = false;
+            if (!intro)
+            {
+                Time.timeScale = 1f;
+                changedTime = false;
+            }
+        }
+
         // ------------------------------------------------------------ finding and taking over the player
 
         void TryAttach()
@@ -565,11 +680,42 @@ namespace GTM
             {
                 EndIntro();
             }
+            EndWake();
+            bool first = !introduced;
+            try
+            {
+                Arrive(first);
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+            // Whatever went wrong above, the player is put back in control: an exception here used to leave the
+            // body frozen for good.
+            try
+            {
+                lastRootPos = root.position;
+                haveSafe = false;
+                gorilla.SetFrozen(false);
+                gorilla.Ignore(root);
+                nextIgnore = Time.unscaledTime + 2f;
+                Place();
+                fade.Begin(first ? 1.6f : 0.6f);
+            }
+            catch (Exception e)
+            {
+                Report(e);
+                gorilla.SetFrozen(false);
+            }
+        }
+
+        void Arrive(bool first)
+        {
             RefreshHead();
             ApplyBody();
-            bool first = !introduced;
             // how high the head is above the virtual floor, in the house, when the player stands as they do now
             float rest = gorilla.worldScale * (lastHeadPos.y - Mathf.Min(gorilla.floorLift, lastHeadPos.y - GTMWorld.MinHead)) + 0.03f;
+            float ground;
             if (first)
             {
                 introduced = true;
@@ -579,10 +725,14 @@ namespace GTM
                 float facing = Yaw(cam.transform.rotation);
                 float yaw = facing - Yaw(lastHeadRot);
 
-                float ground;
                 Vector3 head = eye;
                 head.y = (FindGround(eye, out ground) ? ground : root.position.y) + rest;
                 gorilla.PlaceHead(head, yaw, lastHeadPos);
+
+                haveSpawn = true;
+                spawnRoot = root.position;
+                spawnHead = head;
+                spawnFacing = facing;
 
                 if (GTMInput.HandTracked(false) || GTMInput.HandTracked(true))
                 {
@@ -593,22 +743,22 @@ namespace GTM
                     toast.Show("No controllers found. Pick them up and press a button.\n" + GTMInput.Describe(), 12f);
                 }
             }
+            else if (haveSpawn && (root.position - spawnRoot).sqrMagnitude < NearSpawn * NearSpawn)
+            {
+                // back in bed for a new day: stand exactly where the game started, looking the way it looked
+                Vector3 head = spawnHead;
+                head.y = (FindGround(spawnHead, out ground) ? ground : spawnHead.y - rest) + rest;
+                gorilla.PlaceHead(head, spawnFacing - Yaw(lastHeadRot), lastHeadPos);
+            }
             else
             {
-                // the game may have put the player somewhere else (a bed, the car, a hiding spot): stand there
-                float ground;
+                // the game may have put the player somewhere else (the car, a hiding spot): stand there, facing the
+                // way the game turned the player object
                 Vector3 at = root.position;
                 Vector3 head = at;
                 head.y = (FindGround(at + Vector3.up * 0.7f, out ground) ? ground : at.y) + rest;
-                gorilla.PlaceHead(head, gorilla.Root.eulerAngles.y, lastHeadPos);
+                gorilla.PlaceHead(head, Yaw(root.rotation) - Yaw(lastHeadRot), lastHeadPos);
             }
-            lastRootPos = root.position;
-            haveSafe = false;
-            gorilla.SetFrozen(false);
-            gorilla.Ignore(root);
-            nextIgnore = Time.unscaledTime + 2f;
-            Place();
-            fade.Begin(first ? 1.6f : 0.6f);
         }
 
         bool FindGround(Vector3 from, out float groundY)

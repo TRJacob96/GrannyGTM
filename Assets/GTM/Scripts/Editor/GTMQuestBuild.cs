@@ -99,7 +99,7 @@ namespace GTM
             PlayerSettings.SetApplicationIdentifier(Group, PackageId);
             PlayerSettings.productName = "Granny GTM";
             PlayerSettings.companyName = "JKDHorrorJacob";
-            PlayerSettings.Android.bundleVersionCode = 6;
+            PlayerSettings.Android.bundleVersionCode = 7;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new GraphicsDeviceType[] { GraphicsDeviceType.OpenGLES3 });

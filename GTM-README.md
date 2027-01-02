@@ -41,8 +41,16 @@ you launch and fall back under gravity, and a hand that lands on the floor stops
   the old player was 4.27). The whole player is scaled by that (`GTMWorld.Scale`), so what
   you see and touch is the size of a person in a normal house, and you stand a little
   lower than Granny (your eyes are about 3.0 units up, her head is at 3.97).
-- **The floor you stand on is 30 cm above the real floor** (`GTMWorld.FloorLift`). A small
-  bend or lean puts a hand on it. Crouch as much as you like: the body follows.
+- **How tall you feel** is the HEIGHT choice on the start screen. The floor you stand on is
+  a little above the real floor, so a small bend puts a hand on it: Tall 30 cm, Medium
+  42 cm, **Short 52 cm (the default)**, Tiny 62 cm (`GTMSettings.FloorLift`). If you cannot
+  reach the ground pick a shorter one; if your hands sit inside the floor when you stand
+  up straight, pick a taller one. Crouch as much as you like: the body follows.
+- **The hand is a ball in the middle of the visible hand**: 12 cm ahead of the controller
+  and 7.5 cm across (`GTMWorld.HandReach`, `GTMWorld.HandRadius`). It used to be near the
+  wrist, so the fingers went through the floor before anything was touched and the ground
+  felt out of reach. The visible wrist is still exactly on the controller, and things you
+  carry stay where they were in the hand.
 - **Walls are slippery.** A surface that leans more than about 57 degrees from flat
   (walls, ceilings, the sides of furniture, doors) stops a hand and lets it slide along,
   but nothing grips and nothing pushes you, so you cannot climb away from Granny. Floors,
@@ -58,8 +66,24 @@ you launch and fall back under gravity, and a hand that lands on the floor stops
 
 ## Start screen
 
-Opens first. Point with either controller and pull the trigger (or press A / X). Text is
-white with a black outline, in Fredoka One.
+Opens first, in pages. Point with either controller and pull the trigger (or press A / X).
+Text is white with a black outline, in Fredoka One, on bright panels over a coloured sky.
+
+1. **Logo and loading bar.** The key art (`Resources/GTM/UI/LoadingArt.bytes` is the picture
+   file as it was given, "TRAX powered." badge included) with a bar under it. The first
+   time the game is opened it stays for at least 3.6 seconds; after that it is a short flash
+   while the other pages are built behind it. The same page is the loading screen after
+   CONTINUE, with the real progress of the house loading.
+2. **Terms** (first time only, and again if `GTMSettings.TermsVersion` is raised): a scary
+   content warning, a flashing lights and epilepsy warning, VR comfort and safety, terms of
+   service and a privacy policy. It has to be scrolled to the very bottom (thumbstick, the
+   arrows, or drag the text) before I AGREE lights up. DECLINE closes the game. The text is
+   in `GTMStagePages.cs`. It is a plain-language starter, **not legal advice**: have it read
+   by someone who knows the rules where you publish, and change the privacy part when
+   multiplayer or codes are added.
+3. **The menu**, below.
+4. **The story**, after PLAY: "Welcome to Granny. Granny keeps you locked in her house. ..."
+   and CONTINUE (BACK goes to the menu). CONTINUE starts the loading.
 
 - **How hard is Granny**: Practice (she is not in the house), Easy, Normal, Hard, Extreme
   (fog, a harder Granny and the extra lock). The choice is written to the game's own saved
@@ -69,8 +93,9 @@ white with a black outline, in Fredoka One.
   so the switch is locked on there.
 - **Fur colour**: six colours for the gorilla. It is the Gorilla Tag gorilla only, there
   are no other models to pick.
-- The house is always at full brightness, there is nothing to choose.
-- PLAY loads the game in the background and shows how far it is.
+- **How tall do you feel**: Tall, Medium, Short, Tiny (see Moving). Short is the default.
+- The house is always lit the same way, there is nothing to choose (see Light).
+- PLAY shows the story page; CONTINUE loads the game in the background with a loading bar.
 
 The lines under it show the build version, whether the headset and both controllers were
 found, and the last problem the game logged (see "If it crashes").
@@ -83,6 +108,17 @@ She swings the bat (the game's own "Hit" animation, which it plays itself only o
 chance; here it is played every time) and the game's own blood, sound, fade to black and
 wake up follow. Falling and the spider are not Granny and are left as the game has them.
 Your hands stay where your hands are, and the head stays live.
+
+After that the game puts you to bed for the next day and keeps you there for about a quarter
+of a minute. That stretch runs three times faster now (not on the last day, where the game
+goes on to its own ending), and you are put back exactly where you first stood, looking the
+way you first looked (`GTMRig.Arrive`). If something goes wrong in that moment the body is
+still handed back, and the problem is written in the headset for ten seconds (and in the
+log). If the catch itself never finishes within 25 seconds, the body is handed back too.
+
+The game has five days: after the fifth catch (or the sixth, without all the puzzle
+pieces) it ends and goes back to the start screen. That is the game's own rule, not a
+crash.
 
 ## The day
 
@@ -103,8 +139,10 @@ shape of the player's body, it is told when you stand over it.
 
 Granny is pitch black on purpose: no ambient light, dark textures, and a few lamps. In a
 headset that is simply unplayable, so `GTMLight` lights the house itself: a strong
-ambient light (it has to be well above 1 because the textures are dark), a soft light from
-above, and a neutral reflection so shiny things are not black. The forest and the ending
+ambient light (it has to be well above 1 because the textures are dark; a touch less than
+before: 2.0 instead of 2.3, and the fill light 1.15 instead of 1.3, so the corners are a
+little dim again), a soft light from above, and a neutral reflection so shiny things are
+not black. The forest and the ending
 get the same. The 60 odd realtime shadows are switched off.
 
 ## Messages and buttons
@@ -136,7 +174,8 @@ the size it is read at, and nothing in the per-frame code allocates.
 - `GTMInteract.cs`: every script of the game that looks where the player looks (pick up,
   doors, flashlight, shotgun, crossbow, traps, well, fuel) is pointed at the hand
   instead, and carried things are shown in the hand.
-- `GTMCharacterStage.cs` is the start screen, `GTMLabel.cs` the outlined text,
+- `GTMCharacterStage.cs` is the start screen (the menu and the pointing), `GTMStagePages.cs`
+  its other pages (logo and loading bar, story, terms), `GTMLabel.cs` the outlined text,
   `GTMSettings.cs` the difficulty and lock, `GTMPerformance.cs` the speed settings.
 - `GTMLight.cs`, `GTMHud.cs`, `GTMCameras.cs` (every other camera: waking up, hiding, the
   car, the endings; they stay where the game puts them and your head turning is added on
@@ -169,8 +208,15 @@ memory by itself when the system says memory is short.
 
 - None of this has been run on a headset by the person who wrote it, or in Unity at all:
   it has been compiled against the Unity API, not played. The numbers that decide how it
-  feels are in `GTMWorld.cs` (scale, floor lift), `GTMSettings.cs` (body size, launch
-  strength) and at the top of `GTMGorilla.cs` (the package's own values, the wall angle).
+  feels are in `GTMWorld.cs` (scale, hand size), `GTMSettings.cs` (the HEIGHT floor lifts,
+  body size, launch strength) and at the top of `GTMGorilla.cs` (the package's own values,
+  the wall angle).
+- I could not find what made dying end in a kick or a stuck wake-up by reading the code.
+  What is there now is a guess at the likely causes (a frozen body after an error, the long
+  wait in bed, a leftover day picture) plus guards and an on-screen message; if it still
+  happens, the message in the headset says where.
+- Unity Analytics is switched on in the project settings (`ProjectSettings/UnityConnectSettings.asset`),
+  which is why the privacy text says Unity and Meta may collect technical data.
 - Assumptions that need a look on the headset: that a headset takes the eye distance from
   the scale above the camera (it is used to make the player the size of the house); that
   Granny's "Hit" animation plays on her when it is asked for; that the bear trap's own

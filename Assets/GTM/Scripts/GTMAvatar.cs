@@ -12,7 +12,9 @@ namespace GTM
         public Transform leftTarget;
         public Transform rightTarget;
         public float size = 1f;
-        public Vector3 wristOffset = new Vector3(0f, 0f, -0.05f);
+        // the hand follows the touch point, which sits GTMWorld.HandReach ahead of the controller: the wrist goes
+        // back by the same amount, so it stays on the real controller
+        public Vector3 wristOffset = new Vector3(0f, 0f, -GTMWorld.HandReach);
         public float bodyTurnSpeed = 6f;
 
         AvatarInfo info;

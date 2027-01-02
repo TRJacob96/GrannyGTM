@@ -5,10 +5,53 @@ namespace GTM
     // Options chosen on the start screen.
     public static class GTMSettings
     {
-        // The house is always as bright as it goes; there is nothing to choose.
+        // The house is always lit the same way; there is nothing to choose (see GTMLight for how bright).
         public static int Brightness
         {
             get { return 3; }
+        }
+
+        // ------------------------------------------------------------ height
+        // How tall you feel. The virtual floor is this high above the real one (metres): the higher it is, the
+        // less you have to bend to put your hands on the ground. The hands are always where the real hands are.
+        public static readonly string[] HeightNames = { "Tall", "Medium", "Short", "Tiny" };
+        public static readonly string[] HeightNotes =
+        {
+            "Bend down to reach the ground.",
+            "A little less bending.",
+            "Hands reach the ground easily.",
+            "Hardly any bending at all."
+        };
+        static readonly float[] heightLift = { 0.30f, 0.42f, 0.52f, 0.62f };
+        const string HeightKey = "GTM.Height";
+
+        // index into HeightNames
+        public static int Height
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt(HeightKey, 2), 0, HeightNames.Length - 1); }
+            set { PlayerPrefs.SetInt(HeightKey, Mathf.Clamp(value, 0, HeightNames.Length - 1)); PlayerPrefs.Save(); }
+        }
+
+        // how high the virtual floor is above the real floor, in metres
+        public static float FloorLift
+        {
+            get { return heightLift[Height]; }
+        }
+
+        // ------------------------------------------------------------ the terms
+        // Bump this when the terms or the privacy text change and everyone is asked again.
+        public const int TermsVersion = 1;
+        const string TermsKey = "GTM.Terms";
+
+        public static bool TermsAccepted
+        {
+            get { return PlayerPrefs.GetInt(TermsKey, 0) >= TermsVersion; }
+        }
+
+        public static void AcceptTerms()
+        {
+            PlayerPrefs.SetInt(TermsKey, TermsVersion);
+            PlayerPrefs.Save();
         }
 
         public static readonly string[] DifficultyNames = { "Practice", "Easy", "Normal", "Hard", "Extreme" };

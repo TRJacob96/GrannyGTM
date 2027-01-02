@@ -13,12 +13,16 @@ namespace GTM
         // house units per real metre
         public const float Scale = 2.2f;
 
-        // The virtual floor is this high above the real floor (metres). It is what makes the player "a little lower
-        // to the ground": hands hanging from a standing body reach the ground after a small bend, and the hands are
-        // always exactly where the real hands are.
-        public const float FloorLift = 0.30f;
+        // How high the virtual floor is above the real floor is the HEIGHT choice on the start screen
+        // (GTMSettings.FloorLift): the higher it is, the less the player has to bend to reach it.
 
         // never let the head be closer to the virtual floor than this (metres), e.g. when sitting on the real floor
         public const float MinHead = 0.55f;
+
+        // The hand is a ball that touches the house. It sits this far ahead of the controller (metres, along the
+        // way the controller points), which is where the middle of the visible hand is, and the ball is this big.
+        // Before, the ball was near the wrist and the fingers went through the floor before anything was touched.
+        public const float HandReach = 0.12f;
+        public const float HandRadius = 0.075f;
     }
 }

@@ -45,7 +45,8 @@ namespace GTM
 
         // the point on the hand where an item is held, in the item's own space (the game's first person offsets)
         static readonly Vector3 DefaultItemAnchor = new Vector3(0.12f, -0.15f, 0.24f);
-        static readonly Vector3 PalmOffset = new Vector3(0f, -0.02f, 0.08f);
+        // measured from the touch point, which is GTMWorld.HandReach ahead of the controller (it used to be 0.03)
+        static readonly Vector3 PalmOffset = new Vector3(0f, -0.02f, 0.11f - GTMWorld.HandReach);
 
         public void Create(Transform parent)
         {
